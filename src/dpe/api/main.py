@@ -8,32 +8,32 @@ Exposes:
 
 import asyncio
 import logging
-from datetime import datetime, timedelta
-from typing import Dict, List, Optional
+import time
+import uuid
+from datetime import datetime
+from pathlib import Path
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Depends
+from fastapi import Depends, FastAPI, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from dpe.alerts.manager import manager as alert_manager
 from dpe.config import settings
 from dpe.ingestion.accumulator import DataAccumulator
-from dpe.ingestion.pipeline import pipeline, ws_manager
-from dpe.vital_signs import (
-    calculate_liquidity_vital_sign,
-    calculate_volatility_vital_sign,
-    calculate_stress_vital_sign,
-    calculate_fear_vital_sign,
-    calculate_activity_vital_sign,
-    VitalSign,  # Add this
-)
+from dpe.ingestion.pipeline import ws_manager
+from dpe.models import AlertEvent, AlertSeverity, OrganismState, VitalSignsSnapshot
 from dpe.state_machine.classifier import StateClassifier
-from dpe.models import VitalSignsSnapshot, OrganismState, AlertSeverity
+from dpe.vital_signs import (
+    VitalSign,  # Add this
+    calculate_activity_vital_sign,
+    calculate_fear_vital_sign,
+    calculate_liquidity_vital_sign,
+    calculate_stress_vital_sign,
+    calculate_volatility_vital_sign,
+)
 
 logger = logging.getLogger(__name__)
-
-# Resolve static directory relative to project root
-from pathlib import Path
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[3]
 _STATIC_DIR = _PROJECT_ROOT / "static"
@@ -81,8 +81,8 @@ class HealthResponse(BaseModel):
     status: str = "ok"
     ws_connected: bool = False
     symbols_monitored: int = len(settings.vital_signs.symbols)
-    last_vital_signs_update: Optional[float] = None
-    last_state_check: Optional[float] = None
+    last_vital_signs_update: float | None = None
+    last_state_check: float | None = None
 
 
 class SymbolsResponse(BaseModel):
@@ -97,7 +97,7 @@ class SymbolsResponse(BaseModel):
 state_classifier = StateClassifier()
 
 # Track last vital signs for API responses
-last_vital_signs: Optional[VitalSignsSnapshot] = None
+last_vital_signs: VitalSignsSnapshot | None = None
 last_state_check: float = 0
 
 
@@ -196,6 +196,23 @@ async def get_vital_signs(accumulator: DataAccumulator = Depends(get_accumulator
 
     last_vital_signs = snapshot
 
+    # Integrate AlertManager: evaluate rules without blocking response
+    try:
+        composite_for_alert = state_classifier.calculate_composite_score(
+            snapshot.liquidity,
+            snapshot.volatility,
+            snapshot.stress,
+            snapshot.leverage,
+            snapshot.fear,
+            snapshot.activity,
+        )
+        state_for_alert = state_classifier.classify_state(composite_for_alert)
+        alerts = alert_manager.check(state_for_alert, composite_for_alert, snapshot)
+        for _alert in alerts:
+            asyncio.create_task(alert_manager.dispatch(_alert))
+    except Exception as e:
+        logger.warning("alert check failed in get_vital_signs: %s", e)
+
     return VitalSignsResponse(
         liquidity=snapshot.liquidity,
         volatility=snapshot.volatility,
@@ -231,6 +248,15 @@ async def get_state(accumulator: DataAccumulator = Depends(get_accumulator)):
     # Get state info
     state_info = state_classifier.get_state_info()
 
+    # Integrate AlertManager: evaluate and dispatch async without blocking
+    try:
+        if last_vital_signs is not None:
+            alerts = alert_manager.check(new_state, composite, last_vital_signs)
+            for _alert in alerts:
+                asyncio.create_task(alert_manager.dispatch(_alert))
+    except Exception as e:
+        logger.warning("alert check failed in get_state: %s", e)
+
     return StateResponse(
         state=new_state,
         composite_score=composite,
@@ -255,6 +281,64 @@ async def get_symbols():
         symbols=settings.vital_signs.symbols,
         count=len(settings.vital_signs.symbols),
     )
+
+
+# ── Alerts Endpoints ───────────────────────────────────────────────────────
+
+
+@app.get("/alerts", response_model=list[AlertEvent])
+async def get_alerts(
+    limit: int = Query(default=50, ge=1, le=500),
+    since: float | None = Query(default=None),
+    severity: AlertSeverity | None = Query(default=None),
+):
+    """List recent AlertEvent with optional filters."""
+    return alert_manager.get_history(limit=limit, since=since, severity=severity)
+
+
+@app.post("/alerts/test", response_model=AlertEvent)
+async def post_alerts_test():
+    """Dispatch a test alert (never blocks, delivered async)."""
+    now_ms = time.time() * 1000
+    # Use current state/composite if available, otherwise defaults
+    state = OrganismState.HEALTHY
+    composite = 50.0
+    vital_dict: dict[str, float] = {}
+    if last_vital_signs is not None:
+        try:
+            composite = state_classifier.calculate_composite_score(
+                last_vital_signs.liquidity,
+                last_vital_signs.volatility,
+                last_vital_signs.stress,
+                last_vital_signs.leverage,
+                last_vital_signs.fear,
+                last_vital_signs.activity,
+            )
+            state = state_classifier.classify_state(composite)
+            vital_dict = {k.value: float(v) for k, v in last_vital_signs.scores.items()}
+        except Exception:
+            pass
+
+    alert = AlertEvent(
+        alert_id=str(uuid.uuid4()),
+        rule_id="test",
+        severity=AlertSeverity.INFO,
+        title="Test Alert",
+        message="This is a test alert dispatched via POST /alerts/test",
+        state=state,
+        composite_score=composite,
+        vital_signs=vital_dict,
+        dispatched_at=now_ms,
+        webhook_url=settings.alerts.webhook_url,
+        delivered=False,
+    )
+    # Store in history for GET /alerts
+    alert_manager._history.append(alert)
+    if len(alert_manager._history) > alert_manager._max_history:
+        alert_manager._history = alert_manager._history[-alert_manager._max_history :]
+    # Dispatch async without blocking response
+    asyncio.create_task(alert_manager.dispatch(alert))
+    return alert
 
 
 # ── WebSocket Endpoint ─────────────────────────────────────────────────────
