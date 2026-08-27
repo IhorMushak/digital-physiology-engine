@@ -55,51 +55,41 @@ def calculate_liquidity_vital_sign(
                 calculated_at=datetime.now().timestamp() * 1000,
             )
 
-        # Spread as percentage of mid price
+        # Spread as fraction of mid price
         mid_price = (best_bid + best_ask) / 2
         if mid_price == 0:
             spread_pct = 0.0
         else:
             spread_pct = (best_ask - best_bid) / mid_price
 
-        spread_score = min(100, spread_pct * 200)  # 5% spread = 100 score (inverted)
-        # Lower spread = higher score (tighter spread = more liquid)
+        # spread_score penalizes wide spread: 0.2% (0.002) *5000 =10, 2% (0.02)*5000=100
+        spread_score = min(100, spread_pct * 5000)
 
-        # Depth score: based on number of price levels
+        # Depth score: based on number of price levels (200 levels = 100)
         bids_count = len(getattr(order_book_snapshot, "bids", []))
         asks_count = len(getattr(order_book_snapshot, "asks", []))
         depth_score = min(100, (bids_count + asks_count) / 200 * 100)
 
-        # Volume score: based on recent trade count
+        # Volume score removed per spec; liquidity = depth + spread only
+        # score = depth*0.5 + (100 - spread_score)*0.5  -> high score = more liquid = healthy
         trade_count = len(recent_trades) if recent_trades else 0
-        volume_score = min(100, trade_count / 50 * 100)  # 50 trades = 100 score
-
-        # Weighted composite: 50% spread, 30% depth, 30% volume
-        composite = spread_score * 0.5 + depth_score * 0.3 + volume_score * 0.3
+        composite = depth_score * 0.5 + (100 - spread_score) * 0.5
         score = min(100, max(0, int(round(composite))))
 
-        # Determine label based on thresholds
-        if spread_pct > 0.05:  # > 5% spread = critical
+        # Fixed label mapping (thresholds param kept but ignored)
+        if score <= 20:
             label = "Critical"
-        elif 0.01 < spread_pct <= 0.03:  # 1-5% spread = warning
+        elif score <= 40:
             label = "Warning"
+        elif score <= 70:
+            label = "Neutral"
         else:
             label = "Healthy"
-
-        # Override with threshold-based labels if configured
-        if thresholds.critical < thresholds.warning:
-            # Standard: lower score = worse
-            if score <= thresholds.critical:
-                label = "Critical"
-            elif score <= thresholds.warning:
-                label = "Warning"
-            else:
-                label = "Healthy"
 
         components = {
             "spread_pct": round(spread_pct * 100, 2),
             "depth_score": round(depth_score, 2),
-            "volume_score": round(volume_score, 2),
+            "spread_score": round(spread_score, 2),
         }
 
         return VitalSign(

@@ -13,6 +13,7 @@ Each function returns a VitalSign object with score 0-100 and label.
 
 from dpe.vital_signs.activity import calculate_activity_vital_sign
 from dpe.vital_signs.fear import calculate_fear_vital_sign
+from dpe.vital_signs.leverage import calculate_leverage_vital_sign
 from dpe.vital_signs.liquidity import calculate_liquidity_vital_sign
 from dpe.vital_signs.stress import calculate_stress_vital_sign
 from dpe.vital_signs.volatility import calculate_volatility_vital_sign
@@ -24,6 +25,7 @@ __all__ = [
     "calculate_stress_vital_sign",
     "calculate_fear_vital_sign",
     "calculate_activity_vital_sign",
+    "calculate_leverage_vital_sign",
     "VitalSign",
 ]
 

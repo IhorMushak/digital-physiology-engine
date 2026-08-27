@@ -73,7 +73,8 @@ def calculate_fear_vital_sign(
 
         score = int(fg_value)  # 0-100
 
-        # Determine label
+        # Determine label - fixed mapping ONLY, ignore thresholds for fear
+        # 0-20 Extreme Fear, 20-40 Fear, 40-60 Neutral, 60-80 Greed, 80-100 Extreme Greed
         if score <= 20:
             label = "Extreme Fear"
         elif score <= 40:
@@ -84,18 +85,7 @@ def calculate_fear_vital_sign(
             label = "Greed"
         else:
             label = "Extreme Greed"
-
-        # Override with threshold-based labels if configured
-        if thresholds.critical:
-            # Fear thresholds (lower score = more fear)
-            if score <= thresholds.critical:
-                label = "Extreme Fear"
-            elif score <= thresholds.warning:
-                label = "Fear"
-            elif score <= thresholds.healthy:
-                label = "Neutral"
-            else:
-                label = "Greed"
+        # thresholds param kept for API compat but intentionally ignored for fear
 
         fg_class = "Neutral"
         if fear_greed_index and isinstance(fear_greed_index, dict):

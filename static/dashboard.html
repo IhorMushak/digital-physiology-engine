@@ -96,6 +96,59 @@
             </div>
         </div>
 
+        <!-- Narrative Panel -->
+        <div class="row mt-3">
+            <div class="col-md-8 mb-3">
+                <div class="card border-primary h-100" id="narrative-panel">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <span>📝 Narrative — чому стан <span id="narrative-state-badge" class="badge bg-secondary">—</span></span>
+                        <span id="narrative-severity" class="badge bg-light text-dark">loading</span>
+                    </div>
+                    <div class="card-body">
+                        <h6 id="narrative-headline" class="card-title">Завантаження narrative...</h6>
+                        <p id="narrative-summary" class="small text-muted">Fetching /narrative every 3s...</p>
+                        <div id="narrative-drivers-wrap" class="small">
+                            <strong>Key drivers:</strong>
+                            <ul id="narrative-drivers" class="mb-2 ps-3"></ul>
+                        </div>
+                        <div id="narrative-recommendation-wrap" class="alert alert-light small mb-0" style="border-left: 4px solid #0d6efd;">
+                            <strong>Рекомендація:</strong> <span id="narrative-recommendation">—</span>
+                        </div>
+                        <div id="narrative-segments" class="small mt-2"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4 mb-3">
+                <div class="card h-100">
+                    <div class="card-header d-flex justify-content-between"><span>⚠️ Recent Alerts (last 5)</span><span id="alerts-count" class="badge bg-light text-dark">0</span></div>
+                    <div class="card-body p-0">
+                        <table class="table table-sm table-hover mb-0" id="alerts-table">
+                            <thead><tr><th>Time</th><th>Sev</th><th>Title</th><th>Comp</th></tr></thead>
+                            <tbody id="alerts-tbody"><tr><td colspan="4" class="text-center small text-muted">loading /alerts...</td></tr></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Multi-symbol mini table -->
+        <div class="row mt-2">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header d-flex justify-content-between">
+                        <span>💱 Multi-symbol Monitor (BTC/ETH/SOL + funding)</span>
+                        <span class="small text-muted">symbols: <span id="symbols-count">-</span> • <span id="symbols-list" class="text-muted small"></span></span>
+                    </div>
+                    <div class="card-body p-0">
+                        <table class="table table-sm mb-0" id="symbols-table">
+                            <thead><tr><th>Symbol</th><th>Price</th><th>24h%</th><th>Volume</th><th>Funding</th><th>Note</th></tr></thead>
+                            <tbody id="tickers-tbody"><tr><td colspan="6" class="text-center small text-muted">loading /tickers...</td></tr></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <div class="row mt-3">
             <div class="col-12">
                 <h6>🧠 Інтерпретація поточного стану <small class="text-muted">(оновлюється з API)</small></h6>
@@ -103,7 +156,17 @@
             </div>
         </div>
 
-        <hr><p class="text-center small text-muted">WS <span id="ws-status" class="badge bg-secondary">connecting</span> • REST fallback кожні 3с • <a href="/health">/health</a> <a href="/vital_signs">/vital_signs</a> <a href="/state">/state</a></p>
+        <!-- Causal Graph debug (graceful) -->
+        <div class="row mt-3">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header d-flex justify-content-between"><span>🔗 Causal Graph</span><span id="causal-status" class="badge bg-light text-dark">loading</span></div>
+                    <div class="card-body small"><div id="causal-edges" class="text-muted">Fetching /causal_graph...</div></div>
+                </div>
+            </div>
+        </div>
+
+        <hr><p class="text-center small text-muted">WS <span id="ws-status" class="badge bg-secondary">connecting</span> • REST fallback кожні 3с • <a href="/health">/health</a> <a href="/vital_signs">/vital_signs</a> <a href="/state">/state</a> <a href="/narrative">/narrative</a> <a href="/alerts?limit=5">/alerts</a> <a href="/causal_graph">/causal_graph</a> <a href="/symbols">/symbols</a> <a href="/tickers">/tickers</a></p>
     </div>
 
     <script>
@@ -197,6 +260,140 @@
             chart.update();
         }
 
+        async function fetchNarrative(){
+            try{
+                const r = await fetch('/narrative'); if(!r.ok) throw new Error(r.status);
+                const n = await r.json();
+                document.getElementById('narrative-headline').textContent = n.headline || '—';
+                document.getElementById('narrative-summary').textContent = n.summary || '';
+                // severity color by headline/state word
+                const sevEl = document.getElementById('narrative-severity');
+                const headline = (n.headline||'').toLowerCase();
+                let sev='INFO', color='bg-info';
+                if(headline.includes('shock')||headline.includes('critical')||headline.includes('acute')){sev='CRITICAL'; color='bg-danger';}
+                else if(headline.includes('stress')){sev='WARNING'; color='bg-warning text-dark';}
+                else if(headline.includes('tension')){sev='WARNING'; color='bg-warning text-dark';}
+                else {sev='INFO'; color='bg-success';}
+                sevEl.textContent = sev;
+                sevEl.className='badge '+color;
+                // state badge
+                try{
+                    const stateWord = n.headline.match(/(HEALTHY|TENSION|STRESS|ACUTE_SHOCK)/);
+                    if(stateWord) document.getElementById('narrative-state-badge').textContent = stateWord[0];
+                    else if(n.headline.includes('Healthy')) document.getElementById('narrative-state-badge').textContent='HEALTHY';
+                    else if(n.headline.includes('Tension')) document.getElementById('narrative-state-badge').textContent='TENSION';
+                    else if(n.headline.includes('Stress')) document.getElementById('narrative-state-badge').textContent='STRESS';
+                    else document.getElementById('narrative-state-badge').textContent='—';
+                }catch(e){}
+                // drivers
+                const dl = document.getElementById('narrative-drivers');
+                dl.innerHTML = '';
+                (n.key_drivers||[]).slice(0,6).forEach(d=>{
+                    const li=document.createElement('li'); li.textContent=d; dl.appendChild(li);
+                });
+                if((n.key_drivers||[]).length===0){ dl.innerHTML='<li class="text-muted">no drivers — organism stable</li>'; }
+                // recommendation with color
+                const rec = document.getElementById('narrative-recommendation');
+                rec.textContent = n.recommendation || '—';
+                const recWrap = document.getElementById('narrative-recommendation-wrap');
+                recWrap.style.borderLeftColor = sev==='CRITICAL'?'#dc3545': sev==='WARNING'?'#ffc107':'#0d6efd';
+                // segments
+                const segDiv = document.getElementById('narrative-segments');
+                segDiv.innerHTML='';
+                (n.segments||[]).slice(0,3).forEach(s=>{
+                    const sevColor = s.severity==='CRITICAL'?'danger': s.severity==='WARNING'?'warning':'info';
+                    const div=document.createElement('div');
+                    div.className='border-start border-3 ps-2 mb-1 border-'+sevColor;
+                    div.innerHTML='<strong class="small">'+s.title+'</strong> <span class="badge bg-'+sevColor+'">'+s.severity+'</span><br><span class="small text-muted">'+s.body+'</span>';
+                    segDiv.appendChild(div);
+                });
+                // also update interpretation fallback
+                document.getElementById('interpretation').innerHTML = '<b>'+ (n.headline||'') +'</b><br>'+ (n.summary||'') + '<br><small class="text-muted">'+ (n.recommendation||'')+'</small>';
+            }catch(e){
+                console.warn('fetchNarrative failed',e);
+                // graceful fallback: keep previous state-narrative text
+                const fallback = document.getElementById('narrative-summary');
+                if(fallback && fallback.textContent.includes('Fetching')) fallback.textContent = 'Narrative unavailable — using fallback state description.';
+                // interpretation keeps old
+            }
+        }
+        async function fetchAlerts(){
+            try{
+                const r = await fetch('/alerts?limit=5'); if(!r.ok) throw new Error(r.status);
+                const arr = await r.json();
+                const tbody = document.getElementById('alerts-tbody');
+                const countEl = document.getElementById('alerts-count');
+                if(countEl) countEl.textContent = arr.length;
+                if(!arr.length){ tbody.innerHTML='<tr><td colspan="4" class="text-center small text-muted">no alerts yet</td></tr>'; return; }
+                tbody.innerHTML='';
+                arr.slice(0,5).forEach(a=>{
+                    const sev = a.severity||'INFO';
+                    const sevColor = sev==='CRITICAL'?'danger': sev==='WARNING'?'warning':'info';
+                    const t = new Date(a.dispatched_at).toLocaleTimeString();
+                    const tr=document.createElement('tr');
+                    tr.innerHTML='<td class="small">'+t+'</td><td><span class="badge bg-'+sevColor+'">'+sev+'</span></td><td class="small">'+(a.title||a.rule_id||'-')+'</td><td class="small">'+Math.round(a.composite_score||0)+'</td>';
+                    tbody.appendChild(tr);
+                });
+            }catch(e){ console.warn('fetchAlerts failed',e); const tbody=document.getElementById('alerts-tbody'); if(tbody) tbody.innerHTML='<tr><td colspan="4" class="text-center small text-muted">alerts unavailable</td></tr>'; }
+        }
+        async function fetchSymbolsPanel(){
+            try{
+                const r = await fetch('/symbols'); if(!r.ok) throw new Error(r.status);
+                const j = await r.json();
+                document.getElementById('symbols-count').textContent = j.count ?? j.symbols.length;
+                document.getElementById('symbols-list').textContent = (j.symbols||[]).slice(0,6).join(', ') + ((j.symbols||[]).length>6?' ...':'');
+            }catch(e){ console.warn('fetchSymbols failed',e); }
+            // tickers for BTC/ETH/SOL
+            try{
+                const rt = await fetch('/tickers'); 
+                const tbody = document.getElementById('tickers-tbody');
+                if(rt.ok){
+                    const tj = await rt.json();
+                    tbody.innerHTML='';
+                    for(const sym of ['BTCUSDT','ETHUSDT','SOLUSDT']){
+                        const d = tj[sym];
+                        if(!d){ continue; }
+                        const price = d.price!=null ? Number(d.price).toLocaleString(undefined,{maximumFractionDigits:2}) : '-';
+                        const pct = d.priceChangePercent!=null ? (d.priceChangePercent>0?'+'+d.priceChangePercent.toFixed(2):d.priceChangePercent.toFixed(2))+'%' : '-';
+                        const pctColor = d.priceChangePercent>0 ? 'text-success' : d.priceChangePercent<0 ? 'text-danger' : 'text-muted';
+                        const vol = d.volume!=null ? Number(d.volume).toFixed(1) : '-';
+                        const funding = d.fundingRate!=null ? (d.fundingRate*100).toFixed(4)+'%' : '—';
+                        const tr=document.createElement('tr');
+                        tr.innerHTML='<td><strong>'+sym.replace('USDT','')+'</strong></td><td>'+price+'</td><td class="'+pctColor+'">'+pct+'</td><td class="small">'+vol+'</td><td class="small">'+funding+'</td><td class="small text-muted">live</td>';
+                        tbody.appendChild(tr);
+                    }
+                    if(!tbody.children.length) tbody.innerHTML='<tr><td colspan="6" class="text-center small text-muted">no ticker data</td></tr>';
+                } else {
+                    // fallback placeholder table for symbols only
+                    const tbody2=document.getElementById('tickers-tbody');
+                    const syms = (await (await fetch('/symbols')).json()).symbols || [];
+                    tbody2.innerHTML='';
+                    syms.slice(0,3).forEach(s=>{
+                        const tr=document.createElement('tr');
+                        tr.innerHTML='<td>'+s.toUpperCase()+'</td><td>—</td><td>—</td><td>—</td><td>funding —</td><td class="small text-muted">placeholder</td>';
+                        tbody2.appendChild(tr);
+                    });
+                }
+            }catch(e){ console.warn('fetchTickers failed',e); const tb=document.getElementById('tickers-tbody'); if(tb) tb.innerHTML='<tr><td colspan="6" class="text-center small text-muted">tickers unavailable (offline)</td></tr>'; }
+            // funding placeholder note if API unavailable
+        }
+        async function fetchCausal(){
+            try{
+                const r = await fetch('/causal_graph'); if(!r.ok) throw new Error(r.status);
+                const cg = await r.json();
+                const el = document.getElementById('causal-edges');
+                const badge = document.getElementById('causal-status');
+                if(!cg.edges || !cg.edges.length){
+                    el.textContent = 'No significant causal edges yet (need >10 history points).';
+                    if(badge){ badge.textContent='empty'; badge.className='badge bg-warning text-dark'; }
+                    return;
+                }
+                if(badge){ badge.textContent=cg.edges.length+' edges'; badge.className='badge bg-success'; }
+                el.innerHTML = cg.edges.slice(0,5).map(e=> '<span class="badge bg-light text-dark border">'+e.source+' → '+e.target+'</span> corr '+Number(e.correlation).toFixed(2)+' lag '+e.lag_seconds+'s').join(' ') 
+                    + '<br><small class="text-muted">strongest: '+(cg.strongest_causes||[]).map(e=>e.source+'→'+e.target).join(', ')+'</small>';
+            }catch(e){ console.warn('fetchCausal failed',e); const el=document.getElementById('causal-edges'); if(el) el.textContent='Causal graph unavailable — fallback ok.'; const b=document.getElementById('causal-status'); if(b){ b.textContent='error'; b.className='badge bg-danger'; } }
+        }
+
         async function fetchVital(){
             try{
                 const rv = await fetch('/vital_signs'); if(!rv.ok) throw new Error(rv.status);
@@ -205,6 +402,8 @@
                 // Also try to fetch interpretation via narrative if needed
                 document.getElementById('chart-status').textContent = 'live ' + new Date().toLocaleTimeString();
                 document.getElementById('chart-status').className='badge bg-success';
+                // narrative + alerts + symbols + causal alongside vital_signs every 3s
+                fetchNarrative(); fetchAlerts(); fetchSymbolsPanel(); fetchCausal();
             }catch(e){ console.error('fetchVital failed',e); document.getElementById('chart-status').textContent='fetch error'; document.getElementById('chart-status').className='badge bg-danger'; }
         }
 
@@ -232,9 +431,43 @@
             }catch(e){ console.error('WS connect failed',e); }
         }
 
-        // Init: WS + REST polling every 3s (so chart fills even if WS heartbeat only)
+        async function loadHistory(){
+            try{
+                const rv = await fetch('/vital_signs/history?hours=1');
+                if(rv.ok){
+                    const j = await rv.json();
+                    const pts = Array.isArray(j) ? j : (j.points || []);
+                    if(pts.length){
+                        pts.sort((a,b)=>a.timestamp-b.timestamp);
+                        const slice = pts.slice(-50);
+                        slice.forEach(p=>{
+                            const t = new Date(p.timestamp).toLocaleTimeString();
+                            chart.data.labels.push(t);
+                            // composite_score is persisted; fallback to avg if missing
+                            const comp = p.composite_score ?? p.composite ?? 0;
+                            chart.data.datasets[0].data.push(comp);
+                        });
+                        chart.update();
+                        console.log('vital_signs history loaded', slice.length);
+                        document.getElementById('chart-status').textContent = `history ${slice.length} pts + live`;
+                    }
+                }
+            }catch(e){ console.error('vital_signs history load failed',e); }
+            try{
+                const rs = await fetch('/state/history?hours=1');
+                if(rs.ok){
+                    const j = await rs.json();
+                    const pts = Array.isArray(j) ? j : (j.points || []);
+                    if(pts.length) console.log('state history loaded', pts.length);
+                }
+            }catch(e){ console.error('state history load failed',e); }
+        }
+
+        // Init: load history to survive refresh, then WS + REST polling every 3s
+        loadHistory();
         connectWS();
         fetchVital();
+        fetchNarrative(); fetchAlerts(); fetchSymbolsPanel(); fetchCausal();
         setInterval(fetchVital, 3000);
 
         // Initial interpretation placeholder

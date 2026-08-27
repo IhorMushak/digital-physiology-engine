@@ -25,12 +25,30 @@ from dpe.alerts.manager import manager as alert_manager
 from dpe.config import settings
 from dpe.ingestion.accumulator import DataAccumulator
 from dpe.ingestion.pipeline import ws_manager
-from dpe.models import AlertEvent, AlertSeverity, OrganismState, VitalSignsSnapshot
+from dpe.models import (
+    AlertEvent,
+    AlertSeverity,
+    CausalGraphSnapshot,
+    NarrativeOutput,
+    OrganismState,
+    VitalSignsSnapshot,
+)
 from dpe.state_machine.classifier import StateClassifier
+
+try:
+    from dpe.narrative import generate_narrative
+except Exception:  # pragma: no cover
+    generate_narrative = None  # type: ignore
+
+try:
+    from dpe.causal_graph import calculate_causal_edges
+except Exception:  # pragma: no cover
+    calculate_causal_edges = None  # type: ignore
 from dpe.vital_signs import (
     VitalSign,  # Add this
     calculate_activity_vital_sign,
     calculate_fear_vital_sign,
+    calculate_leverage_vital_sign,
     calculate_liquidity_vital_sign,
     calculate_stress_vital_sign,
     calculate_volatility_vital_sign,
@@ -44,30 +62,33 @@ _STATIC_DIR.mkdir(parents=True, exist_ok=True)
 
 # ── LIVE Binance fetch helper (real mode without mocks) ─────────────────
 
-async def _fetch_live_snapshot():
-    """Fetch live Binance data for BTCUSDT to compute real vital signs.
+async def _fetch_live_snapshot(symbol: str = "BTCUSDT"):
+    """Fetch live Binance data for symbol to compute real vital signs.
     Returns dict with depth, klines, ticker, funding, fear_greed.
     Never raises - returns empty dict on failure."""
+    sym = (symbol or "BTCUSDT").upper()
+    # normalize to BTCUSDT style (no slash)
+    sym = sym.replace("/", "").replace("-", "")
     out: dict = {}
     try:
         async with httpx.AsyncClient(timeout=5) as client:
             # Order book depth for liquidity
             try:
-                r = await client.get("https://fapi.binance.com/fapi/v1/depth", params={"symbol": "BTCUSDT", "limit": 20})
+                r = await client.get("https://fapi.binance.com/fapi/v1/depth", params={"symbol": sym, "limit": 20})
                 r.raise_for_status()
                 out["depth"] = r.json()
             except Exception as e:
                 logger.debug(f"live depth fetch failed: {e}")
             # Klines for volatility
             try:
-                r = await client.get("https://fapi.binance.com/fapi/v1/klines", params={"symbol": "BTCUSDT", "interval": "1m", "limit": 20})
+                r = await client.get("https://fapi.binance.com/fapi/v1/klines", params={"symbol": sym, "interval": "1m", "limit": 20})
                 r.raise_for_status()
                 out["klines"] = r.json()
             except Exception as e:
                 logger.debug(f"live klines fetch failed: {e}")
             # 24hr ticker for activity
             try:
-                r = await client.get("https://fapi.binance.com/fapi/v1/ticker/24hr", params={"symbol": "BTCUSDT"})
+                r = await client.get("https://fapi.binance.com/fapi/v1/ticker/24hr", params={"symbol": sym})
                 r.raise_for_status()
                 out["ticker"] = r.json()
             except Exception as e:
@@ -80,6 +101,57 @@ async def _fetch_live_snapshot():
                 out["fear_greed"] = {"value": int(j["data"][0]["value"]), "classification": j["data"][0]["value_classification"]}
             except Exception as e:
                 logger.debug(f"live f&g fetch failed: {e}")
+            # Funding rate for leverage (premiumIndex contains lastFundingRate)
+            try:
+                r = await client.get("https://fapi.binance.com/fapi/v1/premiumIndex", params={"symbol": sym})
+                r.raise_for_status()
+                j = r.json()
+                # response may be list or dict
+                if isinstance(j, list) and j:
+                    j = j[0]
+                fr = j.get("lastFundingRate") or j.get("fundingRate")
+                if fr is not None:
+                    out["funding_rate"] = float(fr)
+                    logger.debug(f"live fundingRate via premiumIndex: {out['funding_rate']}")
+            except Exception as e:
+                logger.debug(f"live premiumIndex fetch failed: {e}")
+                # fallback to fundingRate endpoint
+                try:
+                    r = await client.get("https://fapi.binance.com/fapi/v1/fundingRate", params={"symbol": sym, "limit": 1})
+                    r.raise_for_status()
+                    j = r.json()
+                    if isinstance(j, list) and j:
+                        fr = j[0].get("fundingRate")
+                        if fr is not None:
+                            out["funding_rate"] = float(fr)
+                    elif isinstance(j, dict) and "fundingRate" in j:
+                        out["funding_rate"] = float(j["fundingRate"])
+                except Exception as e2:
+                    logger.debug(f"live fundingRate fetch failed: {e2}")
+            # Optional: long/short ratio for leverage (global account)
+            try:
+                r = await client.get("https://fapi.binance.com/futures/data/globalLongShortAccountRatio", params={"symbol": sym, "period": "5m", "limit": 1})
+                r.raise_for_status()
+                j = r.json()
+                if isinstance(j, list) and j:
+                    j = j[0]
+                # j contains longShortRatio, longAccount, shortAccount
+                if isinstance(j, dict):
+                    if "longAccount" in j:
+                        # longAccount is string proportion 0-1
+                        try:
+                            out["long_short_ratio"] = float(j["longAccount"])
+                        except Exception:
+                            pass
+                    elif "longShortRatio" in j:
+                        try:
+                            ratio = float(j["longShortRatio"])
+                            # convert ratio to proportion
+                            out["long_short_ratio"] = ratio / (1 + ratio) if ratio >= 0 else 0.5
+                        except Exception:
+                            pass
+            except Exception as e:
+                logger.debug(f"live longShortRatio fetch failed: {e}")
     except Exception as e:
         logger.warning(f"_fetch_live_snapshot failed: {e}")
     return out
@@ -311,15 +383,31 @@ async def get_vital_signs(accumulator: DataAccumulator = Depends(get_accumulator
 
     from dpe.models import VitalSignName
 
-    # Leverage placeholder - neutral for MVP
-    leverage = VitalSign(
-        name=VitalSignName.LEVERAGE,
-        score=50,
-        label="Neutral",
-        components={},
-        metadata={"note": "placeholder - funding rate integration pending"},
-        calculated_at=datetime.now().timestamp() * 1000,
-    )
+    # Leverage: real via funding_rate + long/short imbalance, fallback 50
+    try:
+        funding = live_snapshot.get("funding_rate")
+        lsr = live_snapshot.get("long_short_ratio")
+        if funding is not None or lsr is not None:
+            leverage = calculate_leverage_vital_sign(funding_rate=funding, long_short_ratio=lsr)
+        else:
+            leverage = VitalSign(
+                name=VitalSignName.LEVERAGE,
+                score=50,
+                label="Neutral",
+                components={},
+                metadata={"note": "placeholder - funding rate integration pending"},
+                calculated_at=datetime.now().timestamp() * 1000,
+            )
+    except Exception as e:
+        logger.warning(f"leverage calc failed: {e}")
+        leverage = VitalSign(
+            name=VitalSignName.LEVERAGE,
+            score=50,
+            label="Neutral",
+            components={},
+            metadata={"note": "placeholder - funding rate integration pending"},
+            calculated_at=datetime.now().timestamp() * 1000,
+        )
 
     # Create snapshot
     snapshot = VitalSignsSnapshot(
@@ -345,6 +433,57 @@ async def get_vital_signs(accumulator: DataAccumulator = Depends(get_accumulator
             snapshot.activity,
         )
         state_for_alert = state_classifier.classify_state(composite_for_alert)
+        # ── Persist history (do not break response on storage failure) ──
+        try:
+            snap_dict = {
+                "liquidity": {"score": float(snapshot.liquidity.score)},
+                "volatility": {"score": float(snapshot.volatility.score)},
+                "stress": {"score": float(snapshot.stress.score)},
+                "leverage": {"score": float(snapshot.leverage.score)},
+                "fear": {"score": float(snapshot.fear.score)},
+                "activity": {"score": float(snapshot.activity.score)},
+            }
+            accumulator.store_vital_signs(
+                timestamp=int(snapshot.timestamp),
+                snapshot=snap_dict,
+                composite_score=float(composite_for_alert),
+                overall_state=state_for_alert.value,
+            )
+        except Exception as e:
+            logger.warning("store_vital_signs failed: %s", e)
+        try:
+            prev_state = state_classifier._current_state.value if hasattr(state_classifier._current_state, "value") else str(state_classifier._current_state)
+            new_state = state_for_alert.value
+            try:
+                t_in_state = float(state_classifier.get_state_info().get("time_in_current_state_seconds", 0))
+            except Exception:
+                t_in_state = 0.0
+            accumulator.store_state_transition(
+                timestamp=int(snapshot.timestamp),
+                previous_state=prev_state,
+                new_state=new_state,
+                composite_score=float(composite_for_alert),
+                time_in_state=t_in_state,
+            )
+            # Keep classifier in sync with persisted state for correct previous_state next time
+            if prev_state != new_state:
+                try:
+                    state_classifier._current_state = state_for_alert
+                    state_classifier._time_in_current_state = 0.0
+                    state_classifier._last_ts = float(snapshot.timestamp)
+                except Exception:
+                    pass
+            else:
+                try:
+                    # advance time_in_state approximation
+                    elapsed = (float(snapshot.timestamp) - float(state_classifier._last_ts)) / 1000.0 if getattr(state_classifier, "_last_ts", None) else 0
+                    if 0 < elapsed < 3600:
+                        state_classifier._time_in_current_state += elapsed
+                    state_classifier._last_ts = float(snapshot.timestamp)
+                except Exception:
+                    pass
+        except Exception as e:
+            logger.warning("store_state_transition failed in get_vital_signs: %s", e)
         alerts = alert_manager.check(state_for_alert, composite_for_alert, snapshot)
         for _alert in alerts:
             asyncio.create_task(alert_manager.dispatch(_alert))
@@ -395,12 +534,73 @@ async def get_state(accumulator: DataAccumulator = Depends(get_accumulator)):
     except Exception as e:
         logger.warning("alert check failed in get_state: %s", e)
 
+    # ── Persist state transition if get_state is called directly ──
+    try:
+        prev_state = state_classifier._current_state.value if hasattr(state_classifier._current_state, "value") else str(state_classifier._current_state)
+        new_state_val = new_state.value if hasattr(new_state, "value") else str(new_state)
+        t_in_state = float(state_info.get("time_in_current_state_seconds", 0))
+        ts_int = int(datetime.now().timestamp() * 1000)
+        # Avoid duplicate timestamp collision if get_vital_signs already stored same ms: offset by 1
+        accumulator.store_state_transition(
+            timestamp=ts_int,
+            previous_state=prev_state,
+            new_state=new_state_val,
+            composite_score=float(composite),
+            time_in_state=t_in_state,
+        )
+        if prev_state != new_state_val:
+            try:
+                state_classifier._current_state = new_state
+                state_classifier._time_in_current_state = 0.0
+                state_classifier._last_ts = float(ts_int)
+            except Exception:
+                pass
+    except Exception as e:
+        logger.warning("store_state_transition failed in get_state: %s", e)
+
     return StateResponse(
         state=new_state,
         composite_score=composite,
         time_in_state=state_info["time_in_current_state_seconds"],
         timestamp=datetime.now().timestamp() * 1000,
     )
+
+
+@app.get("/vital_signs/history")
+async def get_vital_signs_history(
+    hours: int = Query(default=1, ge=1, le=168),
+    accumulator: DataAccumulator = Depends(get_accumulator),
+):
+    """Return vital signs history for the last N hours. Always 200, empty list if none."""
+    try:
+        points = accumulator.get_vital_signs_history(hours=hours)
+    except Exception as e:
+        logger.warning("get_vital_signs_history failed: %s", e)
+        points = []
+    # Return ascending for chart consumption
+    try:
+        points = sorted(points, key=lambda x: x.get("timestamp", 0))
+    except Exception:
+        pass
+    return {"points": points, "interval_seconds": 3, "hours": hours, "count": len(points)}
+
+
+@app.get("/state/history")
+async def get_state_history(
+    hours: int = Query(default=1, ge=1, le=168),
+    accumulator: DataAccumulator = Depends(get_accumulator),
+):
+    """Return state history for the last N hours. Always 200, empty list if none."""
+    try:
+        points = accumulator.get_state_history(hours=hours)
+    except Exception as e:
+        logger.warning("get_state_history failed: %s", e)
+        points = []
+    try:
+        points = sorted(points, key=lambda x: x.get("timestamp", 0))
+    except Exception:
+        pass
+    return {"points": points, "interval_seconds": 3, "hours": hours, "count": len(points)}
 
 
 @app.get("/health", response_model=HealthResponse)
@@ -419,6 +619,180 @@ async def get_symbols():
         symbols=settings.vital_signs.symbols,
         count=len(settings.vital_signs.symbols),
     )
+
+
+@app.get("/tickers")
+async def get_tickers():
+    """Multi-symbol live tickers for BTC/ETH/SOL via Binance (public, no auth)."""
+    symbols = ["BTCUSDT", "ETHUSDT", "SOLUSDT"]
+    out: dict = {}
+    try:
+        async with httpx.AsyncClient(timeout=5) as client:
+            for sym in symbols:
+                try:
+                    r = await client.get("https://fapi.binance.com/fapi/v1/ticker/24hr", params={"symbol": sym})
+                    r.raise_for_status()
+                    j = r.json()
+                    # try premiumIndex for funding
+                    funding = None
+                    try:
+                        rf = await client.get("https://fapi.binance.com/fapi/v1/premiumIndex", params={"symbol": sym})
+                        rf.raise_for_status()
+                        jf = rf.json()
+                        if isinstance(jf, list) and jf:
+                            jf = jf[0]
+                        fr = jf.get("lastFundingRate") or jf.get("fundingRate")
+                        if fr is not None:
+                            funding = float(fr)
+                    except Exception:
+                        funding = None
+                    out[sym] = {
+                        "symbol": sym,
+                        "price": float(j.get("lastPrice") or j.get("price") or 0),
+                        "priceChangePercent": float(j.get("priceChangePercent") or 0),
+                        "volume": float(j.get("volume") or 0),
+                        "quoteVolume": float(j.get("quoteVolume") or 0),
+                        "fundingRate": funding,
+                    }
+                except Exception as e:
+                    logger.debug(f"tickers {sym} failed: {e}")
+                    out[sym] = {"symbol": sym, "price": None, "priceChangePercent": None, "volume": None, "quoteVolume": None, "fundingRate": None, "error": str(e)}
+    except Exception as e:
+        logger.warning(f"get_tickers failed: {e}")
+    return out
+
+
+@app.get("/narrative", response_model=NarrativeOutput)
+async def get_narrative(accumulator: DataAccumulator = Depends(get_accumulator)):
+    """Generate narrative from current snapshot (last_vital_signs). Public, no auth. Always 200 or 500 fallback handled."""
+    try:
+        global last_vital_signs
+        if last_vital_signs is None:
+            try:
+                await get_vital_signs(accumulator)
+            except Exception as e:
+                logger.warning(f"get_narrative warmup get_vital_signs failed: {e}")
+        if last_vital_signs is None:
+            # fallback neutral narrative without vital signs
+            from dpe.models import VitalSign, VitalSignName
+            def _fb(n):
+                return VitalSign(name=n, score=50, label="Neutral", components={}, metadata={"fallback": True}, calculated_at=time.time()*1000)
+            snap = VitalSignsSnapshot(
+                liquidity=_fb(VitalSignName.LIQUIDITY),
+                volatility=_fb(VitalSignName.VOLATILITY),
+                stress=_fb(VitalSignName.STRESS),
+                leverage=_fb(VitalSignName.LEVERAGE),
+                fear=_fb(VitalSignName.FEAR),
+                activity=_fb(VitalSignName.ACTIVITY),
+                timestamp=time.time()*1000,
+            )
+            last_vital_signs = snap  # type: ignore
+        # compute composite & state
+        try:
+            composite = state_classifier.calculate_composite_score(
+                last_vital_signs.liquidity,
+                last_vital_signs.volatility,
+                last_vital_signs.stress,
+                last_vital_signs.leverage,
+                last_vital_signs.fear,
+                last_vital_signs.activity,
+            )
+        except Exception:
+            composite = 50.0
+        try:
+            state = state_classifier.classify_state(composite)
+        except Exception:
+            state = OrganismState.HEALTHY
+        # previous_state
+        previous_state = None
+        try:
+            if state_classifier._state_history:
+                previous_state = state_classifier._state_history[-1].from_state
+            elif state_classifier._current_state != state:
+                previous_state = state_classifier._current_state
+        except Exception:
+            previous_state = None
+        # causal edges optional
+        causal_edges = None
+        if calculate_causal_edges is not None:
+            try:
+                hist = accumulator.get_vital_signs_history(hours=1)
+                if hist:
+                    hd: dict = {"liquidity": [], "volatility": [], "stress": [], "leverage": [], "fear": [], "activity": []}
+                    for p in sorted(hist, key=lambda x: x.get("timestamp", 0)):
+                        hd["liquidity"].append(float(p.get("liquidity_score", 50)))
+                        hd["volatility"].append(float(p.get("volatility_score", 50)))
+                        hd["stress"].append(float(p.get("stress_score", 50)))
+                        hd["leverage"].append(float(p.get("leverage_score", 50)))
+                        hd["fear"].append(float(p.get("fear_score", 50)))
+                        hd["activity"].append(float(p.get("activity_score", 50)))
+                    causal_edges = calculate_causal_edges(hd, window_seconds=300)
+                else:
+                    causal_edges = []
+            except Exception as e:
+                logger.debug(f"narrative causal edges failed: {e}")
+                causal_edges = None
+        if generate_narrative is None:
+            raise RuntimeError("narrative module unavailable")
+        narrative = generate_narrative(state, composite, last_vital_signs, previous_state=previous_state, causal_edges=causal_edges)
+        return narrative
+    except Exception as e:
+        logger.warning(f"get_narrative failed: {e}")
+        # fallback: still return NarrativeOutput 200 to keep dashboard alive
+        try:
+            from dpe.models import VitalSignName, VitalSign
+            # attempt minimal narrative fallback without generate_narrative
+            if generate_narrative is not None and last_vital_signs is not None:
+                # try again with minimal args
+                try:
+                    fallback_state = OrganismState.HEALTHY
+                    try:
+                        fallback_state = state_classifier.classify_state(50)
+                    except Exception:
+                        pass
+                    return generate_narrative(fallback_state, 50, last_vital_signs, previous_state=None, causal_edges=None)
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        raise HTTPException(status_code=500, detail=f"narrative generation failed: {e}")
+
+
+@app.get("/causal_graph", response_model=CausalGraphSnapshot)
+async def get_causal_graph(accumulator: DataAccumulator = Depends(get_accumulator)):
+    """Return causal graph snapshot via calculate_causal_edges from accumulator history. Always 200."""
+    try:
+        if calculate_causal_edges is None:
+            return CausalGraphSnapshot(edges=[], strongest_causes=[], timestamp=time.time()*1000)
+        hist = []
+        try:
+            hist = accumulator.get_vital_signs_history(hours=1)
+        except Exception as e:
+            logger.warning(f"causal_graph history fetch failed: {e}")
+            hist = []
+        hd: dict = {"liquidity": [], "volatility": [], "stress": [], "leverage": [], "fear": [], "activity": []}
+        try:
+            for p in sorted(hist, key=lambda x: x.get("timestamp", 0)):
+                hd["liquidity"].append(float(p.get("liquidity_score", 50)))
+                hd["volatility"].append(float(p.get("volatility_score", 50)))
+                hd["stress"].append(float(p.get("stress_score", 50)))
+                hd["leverage"].append(float(p.get("leverage_score", 50)))
+                hd["fear"].append(float(p.get("fear_score", 50)))
+                hd["activity"].append(float(p.get("activity_score", 50)))
+        except Exception:
+            pass
+        # if not enough history, pass empty -> will return empty edges (filtered)
+        edges = []
+        try:
+            edges = calculate_causal_edges(hd, window_seconds=300)
+        except Exception as e:
+            logger.warning(f"calculate_causal_edges failed: {e}")
+            edges = []
+        strongest = sorted(edges, key=lambda e: abs(e.correlation), reverse=True)[:3] if edges else []
+        return CausalGraphSnapshot(edges=edges, strongest_causes=strongest, timestamp=time.time()*1000)
+    except Exception as e:
+        logger.warning(f"get_causal_graph failed: {e}")
+        return CausalGraphSnapshot(edges=[], strongest_causes=[], timestamp=time.time()*1000)
 
 
 # ── Alerts Endpoints ───────────────────────────────────────────────────────

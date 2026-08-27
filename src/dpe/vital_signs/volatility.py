@@ -64,20 +64,29 @@ def calculate_volatility_vital_sign(
                     log_returns.append(log_return)
 
                 if len(log_returns) >= 2:
-                    # Standard deviation of log returns
+                    # Standard deviation of log returns - NOT annualized, percent per minute
                     mean_ret = sum(log_returns) / len(log_returns)
                     variance = sum((r - mean_ret) ** 2 for r in log_returns) / (len(log_returns) - 1)
-                    annual_vol = math.sqrt(variance) * math.sqrt(24 * 60 * 60 * 365)  # Annualized
+                    stdev = math.sqrt(variance)
+                    vol_pct = stdev * 100  # percent per minute
 
-                    # Convert to 0-100 scale
-                    # Rough mapping: vol < 0.2 (20%) = low, vol > 0.8 (80%) = high
-                    vol_pct = round(annual_vol * 100, 2)
-                    if vol_pct < 20:
-                        score = 20 + 20 * (vol_pct / 20)  # 0-20 range
-                    elif vol_pct > 80:
-                        score = 80 + min(20, (vol_pct - 80) / 2)  # 80-100 range
+                    # Scale: vol <0.1% ->20 (Low), 0.1-0.5% -> 40-70, >0.5% ->80-100
+                    if vol_pct < 0.1:
+                        # Stable market: fixed 20 (Low)
+                        # linear 10-20 for 0-0.1% to keep some differentiation but stay Low
+                        score = 10 + (vol_pct / 0.1) * 10
+                        score = int(round(max(10, min(20, score))))
+                    elif vol_pct < 0.5:
+                        # 0.1% =>40, 0.5%=>70 linear
+                        score = 40 + (vol_pct - 0.1) / 0.4 * 30
+                        score = int(round(score))
                     else:
-                        score = 40 + 30 * (vol_pct - 20) / 60  # 20-80 range
+                        # >0.5% =>80-100, cap at 100
+                        # 0.5% =>80, 1.5% =>100
+                        score = 80 + min(20, (vol_pct - 0.5) / 1.0 * 20)
+                        score = int(round(score))
+                        if score < 80:
+                            score = 80
 
                     score = min(100, max(0, int(round(score))))
 
@@ -108,7 +117,7 @@ def calculate_volatility_vital_sign(
 
         components: dict = {}
         if klines_1m and len(klines_1m) >= 20:
-            # Include volatility components
+            # Include volatility components (non-annualized)
             if isinstance(klines_1m[0], dict):
                 closes = [float(k.get("close", 0)) for k in klines_1m[-20:]]
             else:
@@ -118,9 +127,10 @@ def calculate_volatility_vital_sign(
                 if log_returns:
                     mean_ret = sum(log_returns) / len(log_returns)
                     variance = sum((r - mean_ret) ** 2 for r in log_returns) / (len(log_returns) - 1)
-                    annual_vol = math.sqrt(variance) * math.sqrt(24 * 60 * 60 * 365)
+                    stdev = math.sqrt(variance)
+                    vol_pm = stdev * 100
                     components = {
-                        "realized_vol_pct": round(annual_vol * 100, 2),
+                        "realized_vol_pct": round(vol_pm, 4),
                         "sample_size": len(klines_1m),
                     }
 
@@ -131,7 +141,8 @@ def calculate_volatility_vital_sign(
             components=components,
             metadata={
                 "sample_size": len(klines_1m) if klines_1m else 0,
-                "annualized_vol": components.get("realized_vol_pct", 0),
+                "vol_pct_per_min": components.get("realized_vol_pct", 0),
+                "annualized_vol": components.get("realized_vol_pct", 0),  # kept for compat, now per-min
             },
             calculated_at=time.time() * 1000,
         )
