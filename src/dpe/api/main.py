@@ -844,12 +844,72 @@ async def post_alerts_test(
         except Exception:
             pass
 
+    # Build rich title/message with drivers/recommendation when vital signs available
+    try:
+        from dpe.alerts.manager import _recommendation as _alert_reco
+    except Exception:
+        _alert_reco = lambda s: "Continue monitoring."  # fallback
+    title = "Test Alert"
+    message = "This is a test alert dispatched via POST /alerts/test"
+    if last_vital_signs is not None and vital_dict:
+        try:
+            # Build drivers from snapshot
+            _vbn = {
+                "liquidity": last_vital_signs.liquidity,
+                "volatility": last_vital_signs.volatility,
+                "stress": last_vital_signs.stress,
+                "leverage": last_vital_signs.leverage,
+                "fear": last_vital_signs.fear,
+                "activity": last_vital_signs.activity,
+            }
+            _risk = []
+            for _k, _vs in _vbn.items():
+                _sc = float(_vs.score)
+                if _k == "liquidity":
+                    if _sc < 30:
+                        _risk.append((_k, _vs, _sc))
+                else:
+                    if _sc > 60:
+                        _risk.append((_k, _vs, _sc))
+            def _rs(t):
+                kk, _, ss = t
+                return (100 - ss) if kk == "liquidity" else ss
+            _risk.sort(key=_rs, reverse=True)
+            _emoji_map = {OrganismState.HEALTHY:"🟢", OrganismState.TENSION:"🟡", OrganismState.STRESS:"🟠", OrganismState.ACUTE_SHOCK:"🔴"}
+            _emoji = _emoji_map.get(state, "⚠️")
+            if _risk:
+                _drv = ", ".join([f"{k} {int(vs.score)} ({vs.label})" for k, vs, _ in _risk[:3]])
+            else:
+                _drv = f"composite {composite:.0f}"
+            title = f"{_emoji} {state.value} — {_drv} — Test Alert"
+            # Rich message
+            _lines = [f"Test alert dispatched via POST /alerts/test — Organism in {state.value} (composite {composite:.1f})"]
+            if _risk:
+                _lines.append(f"Drivers ({len(_risk)} elevated):")
+                for _k, _vs, _ in _risk[:3]:
+                    _comp = _vs.components or {}
+                    _cstr = ""
+                    if _k == "volatility" and "realized_vol_pct" in _comp:
+                        _cstr = f" — realized {_comp['realized_vol_pct']:.2f}%/min"
+                    elif _k == "fear" and "fear_greed_value" in _comp:
+                        _cstr = f" — F&G={int(float(_comp['fear_greed_value']))}"
+                    elif _k == "liquidity" and "spread_pct" in _comp:
+                        _cstr = f" — spread {_comp['spread_pct']}%"
+                    _lines.append(f"  • {_k} {int(_vs.score)} ({_vs.label}){_cstr}")
+            else:
+                _lines.append(f"Vitals: " + ", ".join([f"{kk} {int(v)} ({_vbn[kk].label})" for kk, v in vital_dict.items()]))
+            _lines.append(f"Recommendation: {_alert_reco(state)}")
+            _lines.append(f"Vitals snapshot: {vital_dict}")
+            message = "\n".join(_lines)
+        except Exception:
+            pass
+
     alert = AlertEvent(
         alert_id=str(uuid.uuid4()),
         rule_id="test",
         severity=AlertSeverity.INFO,
-        title="Test Alert",
-        message="This is a test alert dispatched via POST /alerts/test",
+        title=title,
+        message=message,
         state=state,
         composite_score=composite,
         vital_signs=vital_dict,

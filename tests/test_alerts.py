@@ -49,7 +49,16 @@ class TestAlertManagerCheck:
 
     def test_no_alert_for_healthy(self):
         mgr = AlertManager()
-        snap = _make_snapshot(stress_score=10, others=10)
+        # liquidity 10 is critical dry (<20) so use healthy liquidity 80 to represent truly healthy organism
+        snap = VitalSignsSnapshot(
+            liquidity=_make_vital(VitalSignName.LIQUIDITY, 80),
+            volatility=_make_vital(VitalSignName.VOLATILITY, 10),
+            stress=_make_vital(VitalSignName.STRESS, 10),
+            leverage=_make_vital(VitalSignName.LEVERAGE, 10),
+            fear=_make_vital(VitalSignName.FEAR, 10),
+            activity=_make_vital(VitalSignName.ACTIVITY, 10),
+            timestamp=1000.0,
+        )
         alerts = mgr.check(OrganismState.HEALTHY, 10.0, snap)
         assert len(alerts) == 0
 

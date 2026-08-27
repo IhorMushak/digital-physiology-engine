@@ -629,14 +629,47 @@
                 if(countEl) countEl.textContent = arr.length;
                 if(!arr.length){ tbody.innerHTML='<tr><td colspan="4" class="text-center small text-muted">'+t('alerts_no')+'</td></tr>'; return; }
                 tbody.innerHTML='';
-                arr.slice(0,5).forEach(a=>{
+                arr.slice(0,5).forEach((a, idx)=>{
                     const sev = a.severity||'INFO';
                     const sevTr = translateSeverity(sev);
                     const sevColor = sev==='CRITICAL'?'danger': sev==='WARNING'?'warning':'info';
                     const tt = new Date(a.dispatched_at).toLocaleTimeString();
                     const tr=document.createElement('tr');
+                    tr.style.cursor='pointer';
+                    tr.title='Click to expand details';
+                    tr.dataset.idx=idx;
                     tr.innerHTML='<td class="small">'+tt+'</td><td><span class="badge bg-'+sevColor+'">'+sevTr+'</span></td><td class="small">'+(a.title||a.rule_id||'-')+'</td><td class="small">'+Math.round(a.composite_score||0)+'</td>';
+                    // Detail row (hidden by default)
+                    const detailTr=document.createElement('tr');
+                    detailTr.id='alert-detail-'+idx;
+                    detailTr.style.display='none';
+                    const chips = Object.entries(a.vital_signs||{}).map(([k,v])=>{
+                        let chipColor='bg-light text-dark border';
+                        const num=Math.round(v);
+                        if(k==='liquidity' && num<20) chipColor='bg-danger';
+                        else if(num>80) chipColor='bg-danger';
+                        else if(num>60) chipColor='bg-warning text-dark';
+                        else if(num>40) chipColor='bg-info';
+                        else chipColor='bg-success';
+                        return '<span class="badge '+chipColor+'" style="margin:2px; font-size:.7rem;">'+k+': '+num+'</span>';
+                    }).join(' ');
+                    // Escape message for HTML
+                    const rawMsg = (a.message||'');
+                    const escMsg = rawMsg.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+                    detailTr.innerHTML='<td colspan="4" class="p-2" style="background:#f8f9fa; border-left:3px solid '+(sev==='CRITICAL'?'#dc3545':sev==='WARNING'?'#ffc107':'#0d6efd')+';">'
+                        +'<div style="white-space:pre-wrap; font-size:.78rem; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; background:#fff; border:1px solid #e3e7ee; border-radius:.5rem; padding:.6rem; margin-bottom:.5rem; line-height:1.35;">'+escMsg+'</div>'
+                        +'<div class="small mb-1"><strong>Vital signs:</strong> '+(chips||'<span class="text-muted">—</span>')+'</div>'
+                        +'<div class="small text-muted">Rule: <code>'+(a.rule_id||'-')+'</code> • State: '+a.state+' • Click row to collapse</div>'
+                        +'</td>';
+                    tr.addEventListener('click', ()=>{
+                        const d=document.getElementById('alert-detail-'+idx);
+                        if(!d) return;
+                        const isHidden = d.style.display==='none';
+                        d.style.display = isHidden ? 'table-row' : 'none';
+                        tr.classList.toggle('table-active', isHidden);
+                    });
                     tbody.appendChild(tr);
+                    tbody.appendChild(detailTr);
                 });
             }catch(e){ console.warn('fetchAlerts failed',e); const tbody=document.getElementById('alerts-tbody'); if(tbody) tbody.innerHTML='<tr><td colspan="4" class="text-center small text-muted">'+t('alerts_unavailable')+'</td></tr>'; }
         }
