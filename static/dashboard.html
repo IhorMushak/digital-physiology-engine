@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Digital Physiology Engine - Market Organism Monitor</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+</head>
+<body>
+    <div class="container py-4">
+        <h1 class="mb-4">Digital Physiology Engine</h1>
+        <p class="text-muted">Real-time market organism monitoring</p>
+        
+        <div class="row mb-4">
+            <div class="col-12">
+                <h2>System Health</h2>
+                <div id="health-status" class="badge bg-success">HEALTHY</div>
+            </div>
+        </div>
+        
+        <div class="row">
+            <!-- Vital Signs Cards -->
+            <div class="col-md-4 mb-3">
+                <div class="card vital-sign-card">
+                    <div class="card-header">
+                        <h6 class="mb-0">🔴 Liquidity</h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="progress">
+                            <div class="progress-bar bg-danger" role="progressbar" style="width: 0%" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+                        </div>
+                        <span class="fs-6">Score: <span id="liquidity-score">0</span>/100</span>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4 mb-3">
+                <div class="card vital-sign-card">
+                    <div class="card-header">
+                        <h6 class="mb-0">🟠 Volatility</h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="progress">
+                            <div class="progress-bar bg-warning" role="progressbar" style="width: 0%" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+                        </div>
+                        <span class="fs-6">Score: <span id="volatility-score">0</span>/100</span>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4 mb-3">
+                <div class="card vital-sign-card">
+                    <div class="card-header">
+                        <h6 class="mb-0">🟡 Stress</h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="progress">
+                            <div class="progress-bar bg-info" role="progressbar" style="width: 0%" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+                        </div>
+                        <span class="fs-6">Score: <span id="stress-score">0</span>/100</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="row">
+            <div class="col-md-4 mb-3">
+                <div class="card vital-sign-card">
+                    <div class="card-header">
+                        <h6 class="mb-0">🟢 Leverage</h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="progress">
+                            <div class="progress-bar bg-primary" role="progressbar" style="width: 0%" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+                        </div>
+                        <span class="fs-6">Score: <span id="leverage-score">0</span>/100</span>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4 mb-3">
+                <div class="card vital-sign-card">
+                    <div class="card-header">
+                        <h6 class="mb-0">🔵 Fear</h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="progress">
+                            <div class="progress-bar bg-secondary" role="progressbar" style="width: 0%" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+                        </div>
+                        <span class="fs-6">Score: <span id="fear-score">0</span>/100</span>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4 mb-3">
+                <div class="card vital-sign-card">
+                    <div class="card-header">
+                        <h6 class="mb-0">🟣 Activity</h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="progress">
+                            <div class="progress-bar bg-success" role="progressbar" style="width: 0%" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+                        </div>
+                        <span class="fs-6">Score: <span id="activity-score">0</span>/100</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="row mt-4">
+            <div class="col-12">
+                <h2>State Classification</h2>
+                <div class="alert alert-info" role="alert">
+                    <h4 class="alert-heading">Current State: <span id="state-display">HEALTHY</span></h4>
+                    <p class="mb-0">Composite score: <span id="composite-score">0</span>/100</p>
+                </div>
+            </div>
+        </div>
+        
+        <hr>
+        <div class="row">
+            <div class="col-12">
+                <h2>Real-time Chart</h2>
+                <canvas id="state-chart" height="200"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Chart.js initialization
+        const stateCtx = document.getElementById('state-chart').getContext('2d');
+        const stateChart = new Chart(stateCtx, {
+            type: 'line',
+            data: {
+                labels: [],
+                datasets: [{
+                    label: 'Composite Score',
+                    data: [],
+                    borderColor: 'rgba(75, 192, 192, 1)',
+                    backgroundColor: 'rgba(75, 192, 192, 0.2)',
+                    tension: 0.1,
+                    fill: true
+                }]
+            },
+            options: {
+                responsive: true,
+                scales: {
+                    y: {
+                        suggestedMin: 0,
+                        suggestedMax: 100
+                    }
+                }
+            }
+        });
+
+        // WebSocket connection
+        let ws;
+        let reconnectAttempts = 0;
+        const maxReconnects = 10;
+
+        function connectWS() {
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const host = window.location.host;
+            ws = new WebSocket(`${protocol}//${host}/ws/vital_signs`);
+            
+            ws.onopen = () => {
+                console.log('WebSocket connected');
+                reconnectAttempts = 0;
+            };
+            
+            ws.onmessage = (event) => {
+                try {
+                    const data = JSON.parse(event.data);
+                    if (data.type === 'vital_signs') {
+                        updateVitalSigns(data.data);
+                        updateStateDisplay(data.data);
+                        updateChart(data.data.composite_score || 0);
+                    }
+                } catch (e) {
+                    console.error('Failed to parse WS message:', e);
+                }
+            };
+            
+            ws.onclose = () => {
+                console.log('WebSocket disconnected');
+                reconnectAttempts++;
+                if (reconnectAttempts < maxReconnects) {
+                    setTimeout(connectWS, 3000);
+                }
+            };
+            
+            ws.onerror = (error) => {
+                console.error('WebSocket error:', error);
+            };
+        }
+
+        function updateVitalSigns(vitals) {
+            // Update Liquidity
+            const liqScore = vitals.liquidity.score;
+            document.getElementById('liquidity-score').textContent = liqScore;
+            const liqPct = liqScore;
+            document.querySelector('#liquidity .progress-bar').style.width = `${liqPct}%`;
+            const liqBadge = document.querySelector('#liquidity .card-header h6');
+            if (liqPct > 70) {
+                document.getElementById('liquidity-status').textContent = 'Healthy';
+            } else if (liqPct > 40) {
+                document.getElementById('liquidity-status').textContent = 'Warning';
+            } else {
+                document.getElementById('liquidity-status').textContent = 'Critical';
+            }
+
+            // Update Volatility
+            const volScore = vitals.volatility.score;
+            document.getElementById('volatility-score').textContent = volScore;
+            document.querySelector('#volatility .progress-bar').style.width = `${volScore}%`;
+
+            // Update Stress
+            const stressScore = vitals.stress.score;
+            document.getElementById('stress-score').textContent = stressScore;
+            document.querySelector('#stress .progress-bar').style.width = `${stressScore}%`;
+            updateStateDisplayColor(stressScore);
+
+            // Update Leverage
+            const levScore = vitals.leverage.score;
+            document.getElementById('leverage-score').textContent = levScore;
+            document.querySelector('#leverage .progress-bar').style.width = `${levScore}%`;
+
+            // Update Fear
+            const fearScore = vitals.fear.score;
+            document.getElementById('fear-score').textContent = fearScore;
+            document.querySelector('#fear .progress-bar').style.width = `${fearScore}%`;
+
+            // Update Activity
+            const actScore = vitals.activity.score;
+            document.getElementById('activity-score').textContent = actScore;
+            document.querySelector('#activity .progress-bar').style.width = `${actScore}%`;
+        }
+
+        function updateStateDisplay(vitals) {
+            const composite = vitals ? (vitals.liquidity.score + vitals.volatility.score + vitals.stress.score + vitals.leverage.score + vitals.fear.score + vitals.activity.score) / 6 : 0;
+            document.getElementById('composite-score').textContent = Math.round(composite);
+            
+            // Determine state
+            let state = 'HEALTHY';
+            if (composite >= 80) state = 'ACUTE_SHOCK';
+            else if (composite >= 60) state = 'STRESS';
+            else if (composite >= 40) state = 'TENSION';
+            
+            document.getElementById('state-display').textContent = state;
+            
+            // Update badge color
+            const badge = document.getElementById('health-status');
+            badge.removeAttribute('class');
+            badge.classList.add('badge');
+            if (state === 'HEALTHY') badge.classList.add('bg-success');
+            else if (state === 'TENSION') badge.classList.add('bg-warning text-dark');
+            else if (state === 'STRESS') badge.classList.add('bg-info');
+            else if (state === 'ACUTE_SHOCK') badge.classList.add('bg-danger');
+        }
+
+        function updateStateDisplayColor(score) {
+            const stateDisplay = document.getElementById('state-display');
+            if (score >= 80) {
+                stateDisplay.className = 'ACUTE_SHOCK';
+            } else if (score >= 60) {
+                stateDisplay.className = 'STRESS';
+            } else if (score >= 40) {
+                stateDisplay.className = 'TENSION';
+            } else {
+                stateDisplay.className = 'HEALTHY';
+            }
+        }
+
+        function updateChart(score) {
+            const now = new Date().toLocaleTimeString();
+            stateChart.data.labels.push(now);
+            stateChart.data.datasets[0].data.push(score);
+            
+            // Keep only last 50 points
+            if (stateChart.data.labels.length > 50) {
+                stateChart.data.labels.shift();
+                stateChart.data.datasets[0].data.shift();
+            }
+            
+            stateChart.update();
+        }
+
+        // Initialize
+        connectWS();
+    </script>
+</body>
+</html>

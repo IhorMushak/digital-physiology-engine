@@ -1,0 +1,32 @@
+.PHONY: dev test lint typecheck build run clean install
+
+install:
+	uv sync
+
+dev:
+	uv run uvicorn src.dpe.main:app --reload --port 8000
+
+test:
+	uv run pytest -v
+
+test-cov:
+	uv run pytest -v --cov=src/dpe --cov-report=term-missing
+
+lint:
+	uv run ruff check src/ tests/
+
+lint-fix:
+	uv run ruff check --fix src/ tests/
+
+typecheck:
+	uv run mypy src/
+
+build:
+	docker compose build
+
+run:
+	docker compose up
+
+clean:
+	find . -type d -name __pycache__ -exec rm -rf {} +
+	rm -rf .mypy_cache .ruff_cache .pytest_cache dist build *.egg-info

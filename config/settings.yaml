@@ -1,0 +1,72 @@
+app:
+  name: "digital-physiology-engine"
+  version: "0.1.0"
+  description: "AI Market Intelligence System — monitors financial markets as living organisms"
+  debug: true
+
+server:
+  host: "0.0.0.0"
+  port: 8000
+
+binance:
+  futures_ws: "wss://fstream.binance.com"
+  futures_rest: "https://fapi.binance.com"
+  spot_ws: "wss://stream.binance.com:9443"
+  spot_rest: "https://api.binance.com"
+
+vital_signs:
+  update_interval: 10  # seconds
+  state_check_interval: 30  # seconds
+  symbols:
+    - btcusdt
+    - ethusdt
+    - solusdt
+    - bnbusdt
+    - xrpusdt
+    - adausdt
+    - dogeusdt
+    - avaxusdt
+    - linkusdt
+    - dotusdt
+
+# Weight thresholds for each vital sign (0-100)
+thresholds:
+  liquidity:
+    critical: 20
+    warning: 40
+    healthy: 70
+  volatility:
+    critical: 90
+    warning: 70
+    healthy: 40
+  stress:
+    critical: 80
+    warning: 60
+    healthy: 30
+  leverage:
+    critical: 85
+    warning: 70
+    healthy: 40
+  fear:
+    critical: 90
+    warning: 75
+    healthy: 50
+  activity:
+    critical: 95
+    warning: 80
+    healthy: 50
+
+# State machine transitions
+state_machine:
+  # Composite score thresholds (0-100)
+  healthy_to_tension: 40
+  tension_to_stress: 60
+  stress_to_shock: 80
+  shock_to_stress: 60
+  stress_to_tension: 40
+  tension_to_healthy: 20
+
+alerts:
+  min_interval_seconds: 300
+  webhook_url: ""
+  discord_webhook: ""
