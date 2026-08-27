@@ -13,7 +13,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Query, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -89,6 +89,39 @@ class SymbolsResponse(BaseModel):
     """Response for monitored symbols."""
     symbols: list[str]
     count: int
+
+
+class AlertEventPublic(BaseModel):
+    """Public view of AlertEvent without webhook_url (F-03 redaction)."""
+
+    alert_id: str
+    rule_id: str
+    severity: AlertSeverity
+    title: str
+    message: str
+    state: OrganismState
+    composite_score: float
+    vital_signs: dict[str, float]
+    dispatched_at: float
+    delivered: bool = False
+    delivery_error: str | None = None
+
+
+def _to_public(event: AlertEvent) -> AlertEventPublic:
+    """Map internal AlertEvent -> public (strip webhook_url)."""
+    return AlertEventPublic(
+        alert_id=event.alert_id,
+        rule_id=event.rule_id,
+        severity=event.severity,
+        title=event.title,
+        message=event.message,
+        state=event.state,
+        composite_score=event.composite_score,
+        vital_signs=event.vital_signs,
+        dispatched_at=event.dispatched_at,
+        delivered=event.delivered,
+        delivery_error=event.delivery_error,
+    )
 
 
 # ── State Tracker ───────────────────────────────────────────────────────────
@@ -286,19 +319,32 @@ async def get_symbols():
 # ── Alerts Endpoints ───────────────────────────────────────────────────────
 
 
-@app.get("/alerts", response_model=list[AlertEvent])
+@app.get("/alerts", response_model=list[AlertEventPublic])
 async def get_alerts(
     limit: int = Query(default=50, ge=1, le=500),
     since: float | None = Query(default=None),
     severity: AlertSeverity | None = Query(default=None),
 ):
-    """List recent AlertEvent with optional filters."""
-    return alert_manager.get_history(limit=limit, since=since, severity=severity)
+    """List recent AlertEvent with optional filters (webhook_url redacted)."""
+    history = alert_manager.get_history(limit=limit, since=since, severity=severity)
+    return [_to_public(e) for e in history]
 
 
-@app.post("/alerts/test", response_model=AlertEvent)
-async def post_alerts_test():
-    """Dispatch a test alert (never blocks, delivered async)."""
+@app.post("/alerts/test", response_model=AlertEventPublic)
+async def post_alerts_test(
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+):
+    """Dispatch a test alert (never blocks, delivered async).
+
+    MVP dev: no auth if settings.api_key == "".
+    If api_key is set, require X-API-Key header to match.
+    Documented as intentional for MVP; POST is gated minimally to limit amplification (F-01).
+    """
+    # API-key gate for POST (F-01): if api_key configured, enforce
+    if settings.api_key:
+        if x_api_key != settings.api_key:
+            raise HTTPException(status_code=401, detail="invalid api key")
+    # Also optionally enforce in production even if api_key empty? Keep dev-friendly: allow if api_key empty.
     now_ms = time.time() * 1000
     # Use current state/composite if available, otherwise defaults
     state = OrganismState.HEALTHY
@@ -338,7 +384,7 @@ async def post_alerts_test():
         alert_manager._history = alert_manager._history[-alert_manager._max_history :]
     # Dispatch async without blocking response
     asyncio.create_task(alert_manager.dispatch(alert))
-    return alert
+    return _to_public(alert)
 
 
 # ── WebSocket Endpoint ─────────────────────────────────────────────────────

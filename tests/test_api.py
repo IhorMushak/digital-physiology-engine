@@ -1,0 +1,141 @@
+
+"""Tests for FastAPI endpoints."""
+
+import pytest
+from fastapi.testclient import TestClient
+
+import dpe.api.main as api_main
+from dpe.alerts.manager import manager as alert_manager
+from dpe.api.main import app, get_accumulator
+from dpe.ingestion.accumulator import DataAccumulator
+from dpe.state_machine.classifier import StateClassifier
+
+
+@pytest.fixture
+def tmp_db(tmp_path):
+    db_path = str(tmp_path / "api_test.db")
+    acc = DataAccumulator(db_path=db_path)
+    app.dependency_overrides[get_accumulator] = lambda: acc
+    yield acc
+    app.dependency_overrides.clear()
+    acc.close()
+
+
+@pytest.fixture(autouse=True)
+def isolate_state():
+    # Clear alert history and reset classifier before each test
+    alert_manager.clear_history()
+    api_main.state_classifier = StateClassifier()
+    api_main.last_vital_signs = None
+    yield
+    alert_manager.clear_history()
+    api_main.state_classifier = StateClassifier()
+    api_main.last_vital_signs = None
+
+
+@pytest.fixture
+def client(tmp_db):
+    with TestClient(app) as c:
+        yield c
+
+
+def test_health(client):
+    resp = client.get("/health")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "ok"
+    assert "ws_connected" in data
+    assert data["symbols_monitored"] == 10
+    assert isinstance(data["symbols_monitored"], int)
+
+
+def test_symbols(client):
+    resp = client.get("/symbols")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "symbols" in data
+    assert "count" in data
+    assert data["count"] == 10
+    assert len(data["symbols"]) == 10
+    assert "btcusdt" in data["symbols"]
+
+
+def test_vital_signs_has_six_keys(client):
+    resp = client.get("/vital_signs")
+    assert resp.status_code == 200
+    data = resp.json()
+    for key in ["liquidity", "volatility", "stress", "leverage", "fear", "activity"]:
+        assert key in data, f"missing {key}"
+        assert "score" in data[key]
+        assert 0 <= data[key]["score"] <= 100
+        assert "label" in data[key]
+        assert "name" in data[key]
+    assert "timestamp" in data
+
+
+def test_state(client):
+    resp = client.get("/state")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "state" in data
+    assert data["state"] in ["HEALTHY", "TENSION", "STRESS", "ACUTE_SHOCK"]
+    assert "composite_score" in data
+    assert 0 <= data["composite_score"] <= 100
+    assert "time_in_state" in data
+
+
+def test_state_after_vital_signs(client):
+    client.get("/vital_signs")
+    resp = client.get("/state")
+    assert resp.status_code == 200
+
+
+def test_alerts_empty(client):
+    resp = client.get("/alerts")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert isinstance(data, list)
+
+
+def test_alerts_with_limit(client):
+    resp = client.get("/alerts?limit=10")
+    assert resp.status_code == 200
+
+
+def test_post_alerts_test(client):
+    resp = client.post("/alerts/test")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "alert_id" in data
+    assert "rule_id" in data
+    assert data["rule_id"] == "test"
+    assert "severity" in data
+    assert "title" in data
+
+    # Verify it appears in history
+    resp2 = client.get("/alerts")
+    assert resp2.status_code == 200
+    alerts = resp2.json()
+    assert len(alerts) >= 1
+    assert any(a["alert_id"] == data["alert_id"] for a in alerts)
+
+
+def test_root_html(client):
+    resp = client.get("/")
+    assert resp.status_code == 200
+    assert "text/html" in resp.headers["content-type"]
+    assert "Digital Physiology Engine" in resp.text or "html" in resp.text.lower()
+
+
+def test_alerts_filter_severity(client):
+    client.post("/alerts/test")
+    resp = client.get("/alerts?severity=INFO")
+    assert resp.status_code == 200
+    data = resp.json()
+    for a in data:
+        assert a["severity"] == "INFO"
+
+
+def test_404_not_found(client):
+    resp = client.get("/nonexistent")
+    assert resp.status_code == 404

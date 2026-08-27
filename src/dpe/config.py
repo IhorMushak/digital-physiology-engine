@@ -175,6 +175,7 @@ class Settings(BaseSettings):
     env: Literal["development", "staging", "production"] = "development"
     debug: bool = False
     db_path: str = "data/dpe.db"
+    api_key: str = ""
     alternative_fg_url: str = "https://api.alternative.me/fng/"
     coingecko_base_url: str = "https://api.coingecko.com/api/v3"
 
@@ -193,7 +194,7 @@ class Settings(BaseSettings):
         return values
 
     @model_validator(mode="after")
-    def _set_thresholds_defaults(self) -> "Settings":
+    def _set_thresholds_defaults(self) -> Settings:
         """Ensure thresholds dict has defaults from YAML or built-in values."""
         if not self.thresholds:
             self.thresholds = {

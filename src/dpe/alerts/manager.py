@@ -5,9 +5,11 @@ Handles rule evaluation, cooldown, history, and webhook dispatch.
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import time
 import uuid
+from urllib.parse import urlparse
 
 import httpx
 
@@ -15,6 +17,62 @@ from dpe.config import settings
 from dpe.models import AlertEvent, AlertRule, AlertSeverity, OrganismState, VitalSignsSnapshot
 
 logger = logging.getLogger(__name__)
+
+
+def _is_safe_webhook_url(url: str) -> bool:
+    """Validate webhook URL against SSRF vectors.
+
+    - scheme must be http or https only
+    - reject empty / file/ftp/gopher etc
+    - block localhost, 127.0.0.1, ::1, 0.0.0.0, 10/8, 192.168/16, 172.16-31/12, 169.254.169.254, metadata.google.internal
+    """
+    if not url or not url.strip():
+        return False
+    url = url.strip()
+    try:
+        parsed = urlparse(url)
+    except Exception:
+        return False
+    # Only http/https allowed; rejects file/ftp/gopher etc
+    if parsed.scheme.lower() not in ("http", "https"):
+        return False
+    if not parsed.netloc or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower()
+    # Direct blocked hosts
+    if host in ("localhost", "127.0.0.1", "::1", "0.0.0.0", "metadata.google.internal", "169.254.169.254"):
+        return False
+    # IPv4 private ranges
+    if host.startswith("10."):
+        return False
+    if host.startswith("192.168."):
+        return False
+    if host.startswith("172."):
+        parts = host.split(".")
+        if len(parts) >= 2:
+            try:
+                second = int(parts[1])
+                if 16 <= second <= 31:
+                    return False
+            except ValueError:
+                pass
+    # Cloud metadata IP (also covers 169.254.169.254 already)
+    if host.startswith("169.254."):
+        return False
+    # Try ipaddress check for robustness (e.g. 0x7f.0.0.1 etc not caught above, but extra safety)
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_loopback or ip.is_private or ip.is_link_local:
+            # ip.is_private covers 10/8, 172.16/12, 192.168/16
+            # but also blocks legitimate private webhooks intentionally for MVP
+            return False
+        # block cloud metadata explicitly
+        if str(ip) == "169.254.169.254":
+            return False
+    except ValueError:
+        # hostname is not an IP, already checked string cases
+        pass
+    return True
 
 
 def _default_rules() -> list[AlertRule]:
@@ -201,8 +259,17 @@ class AlertManager:
         last_error: str | None = None
 
         try:
-            async with httpx.AsyncClient(timeout=5) as client:
+            # Support test mocks that don't accept follow_redirects
+            try:
+                _client = httpx.AsyncClient(timeout=5, follow_redirects=False)
+            except TypeError:
+                _client = httpx.AsyncClient(timeout=5)
+            async with _client as client:
                 for url in generic_urls:
+                    if not _is_safe_webhook_url(url):
+                        last_error = "blocked unsafe url"
+                        logger.warning("blocked unsafe webhook url %s for alert %s", url, alert.alert_id)
+                        continue
                     try:
                         resp = await client.post(url, json=alert.model_dump(mode="json"), timeout=5)
                         if resp.status_code < 400:
@@ -215,6 +282,10 @@ class AlertManager:
                         logger.error("webhook dispatch failed for %s: %s", url, e)
 
                 for url in discord_urls:
+                    if not _is_safe_webhook_url(url):
+                        last_error = "blocked unsafe url"
+                        logger.warning("blocked unsafe discord url %s for alert %s", url, alert.alert_id)
+                        continue
                     try:
                         payload = {
                             "content": f"**{alert.title}**\n{alert.message}\n"
