@@ -282,6 +282,25 @@ class Settings(BaseSettings):
     api_key: str = ""
     alternative_fg_url: str = "https://api.alternative.me/fng/"
     coingecko_base_url: str = "https://api.coingecko.com/api/v3"
+    cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def _parse_origins(cls, value: Any) -> Any:
+        """Accept a JSON list or a comma-separated string from the environment."""
+        if not isinstance(value, str):
+            return value
+        raw = value.strip()
+        if not raw:
+            return []
+        if raw.startswith("["):
+            try:
+                parsed = yaml.safe_load(raw) if yaml is not None else None
+            except Exception:
+                parsed = None
+            if isinstance(parsed, list):
+                return [str(item).strip() for item in parsed if str(item).strip()]
+        return [item.strip() for item in raw.split(",") if item.strip()]
 
     @model_validator(mode="before")
     @classmethod

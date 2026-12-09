@@ -431,6 +431,26 @@ class DataAccumulator:
             })
         return result
 
+    def get_open_interest_history(self, symbol: str, hours: int = 1) -> list[dict]:
+        """Get stored open interest records for a symbol (newest first)."""
+        conn = self._get_conn()
+        cutoff = int(datetime.utcnow().timestamp() * 1000) - hours * 3600 * 1000
+        rows = conn.execute("""
+            SELECT symbol, open_interest, timestamp
+            FROM open_interest
+            WHERE symbol = ? AND timestamp > ?
+            ORDER BY timestamp DESC
+        """, (symbol, cutoff)).fetchall()
+
+        return [
+            {
+                "symbol": row[0],
+                "open_interest": row[1],
+                "timestamp": row[2],
+            }
+            for row in rows
+        ]
+
     def get_vital_signs_history(self, hours: int = 1) -> list[dict]:
         """Get vital signs history from DB."""
         conn = self._get_conn()

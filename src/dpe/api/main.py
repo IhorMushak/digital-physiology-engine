@@ -8,6 +8,7 @@ Exposes:
 
 import asyncio
 import logging
+import secrets
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -17,6 +18,7 @@ from pathlib import Path
 import httpx
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -93,6 +95,15 @@ async def _fetch_live_snapshot(symbol: str = "BTCUSDT"):
                 out["ticker"] = r.json()
             except Exception as e:
                 logger.debug(f"live ticker fetch failed: {e}")
+            # Open interest for stress (real value, never fabricated)
+            try:
+                r = await client.get("https://fapi.binance.com/fapi/v1/openInterest", params={"symbol": sym})
+                r.raise_for_status()
+                j = r.json()
+                if isinstance(j, dict) and "openInterest" in j:
+                    out["open_interest"] = float(j["openInterest"])
+            except Exception as e:
+                logger.debug(f"live openInterest fetch failed: {e}")
             # Fear & Greed live
             try:
                 r = await client.get("https://api.alternative.me/fng/", params={"limit": 1})
@@ -197,6 +208,18 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+
+# CORS: the dashboard is served from the same origin, so cross-origin access
+# is disabled by default and only enabled for explicitly allowed origins.
+if settings.cors_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(settings.cors_origins),
+        allow_credentials=False,
+        allow_methods=["GET", "POST"],
+        allow_headers=["*"],
+    )
+    logger.info("CORS enabled for origins: %s", ", ".join(settings.cors_origins))
 
 # Mount static files for dashboard if directory exists
 if _STATIC_DIR.exists():
@@ -357,10 +380,25 @@ async def get_vital_signs(accumulator: DataAccumulator = Depends(get_accumulator
         volatility = _fallback(VitalSignName.VOLATILITY)
 
     try:
+        # Open interest change: real current OI vs. the previous stored value.
+        # Without a previous measurement no change is reported (no fabricated data).
+        oi_current = live_snapshot.get("open_interest")
+        recent_oi = None
+        if oi_current:
+            try:
+                oi_history = accumulator.get_open_interest_history("btcusdt", hours=1)
+            except Exception as e:
+                logger.debug(f"open interest history unavailable: {e}")
+                oi_history = []
+            if len(oi_history) >= 2:
+                recent_oi = {
+                    "total_oi": float(oi_current),
+                    "previous_oi": float(oi_history[1]["open_interest"]),
+                }
         stress = calculate_stress_vital_sign(
             accumulator=accumulator,
             recent_liquidations=liquidations,
-            recent_open_interest={"total_oi": 1000000, "previous_oi": 1100000},
+            recent_open_interest=recent_oi,
         )
     except Exception as e:
         logger.warning(f"stress calc failed: {e}")
@@ -815,15 +853,21 @@ async def post_alerts_test(
 ):
     """Dispatch a test alert (never blocks, delivered async).
 
-    MVP dev: no auth if settings.api_key == "".
-    If api_key is set, require X-API-Key header to match.
-    Documented as intentional for MVP; POST is gated minimally to limit amplification (F-01).
+    Auth rules:
+    - if `DPE_API_KEY` is configured, the `X-API-Key` header must match;
+    - in production the endpoint is disabled unless a key is configured;
+    - outside production without a key the endpoint stays open (MVP/dev).
     """
     # API-key gate for POST (F-01): if api_key configured, enforce
     if settings.api_key:
-        if x_api_key != settings.api_key:
+        if not x_api_key or not secrets.compare_digest(x_api_key, settings.api_key):
             raise HTTPException(status_code=401, detail="invalid api key")
-    # Also optionally enforce in production even if api_key empty? Keep dev-friendly: allow if api_key empty.
+    elif settings.env == "production":
+        # Never expose an unauthenticated POST endpoint in production.
+        raise HTTPException(
+            status_code=503,
+            detail="alerts test endpoint is disabled: DPE_API_KEY is not configured",
+        )
     now_ms = time.time() * 1000
     # Use current state/composite if available, otherwise defaults
     state = OrganismState.HEALTHY

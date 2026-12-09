@@ -127,6 +127,23 @@ def test_root_html(client):
     assert "Digital Physiology Engine" in resp.text or "html" in resp.text.lower()
 
 
+def test_post_alerts_test_requires_api_key_when_configured(client, monkeypatch):
+    monkeypatch.setattr(api_main.settings, "api_key", "s3cret")
+    resp = client.post("/alerts/test")
+    assert resp.status_code == 401
+    resp = client.post("/alerts/test", headers={"X-API-Key": "wrong"})
+    assert resp.status_code == 401
+    resp = client.post("/alerts/test", headers={"X-API-Key": "s3cret"})
+    assert resp.status_code == 200
+
+
+def test_post_alerts_test_disabled_in_production_without_key(client, monkeypatch):
+    monkeypatch.setattr(api_main.settings, "api_key", "")
+    monkeypatch.setattr(api_main.settings, "env", "production")
+    resp = client.post("/alerts/test")
+    assert resp.status_code == 503
+
+
 def test_alerts_filter_severity(client):
     client.post("/alerts/test")
     resp = client.get("/alerts?severity=INFO")

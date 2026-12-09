@@ -5,8 +5,10 @@ Handles rule evaluation, cooldown, history, and webhook dispatch.
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import logging
+import socket
 import time
 import uuid
 from urllib.parse import urlparse
@@ -19,12 +21,46 @@ from dpe.models import AlertEvent, AlertRule, AlertSeverity, OrganismState, Vita
 logger = logging.getLogger(__name__)
 
 
+def _is_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """True when the IP address must not be reached by a webhook."""
+    if ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_reserved:
+        return True
+    if ip.is_multicast or ip.is_unspecified:
+        return True
+    # Cloud metadata endpoints (AWS/GCP/Azure)
+    if str(ip) in ("169.254.169.254", "100.100.100.200", "fd00:ec2::254"):
+        return True
+    # IPv4-mapped IPv6 (::ffff:127.0.0.1)
+    mapped = getattr(ip, "ipv4_mapped", None)
+    if mapped is not None:
+        return _is_blocked_ip(mapped)
+    return False
+
+
+def _host_to_ip(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """Parse a host written as an IP literal (dotted, decimal or hex)."""
+    try:
+        return ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    # Numeric forms accepted by inet_aton: 2130706433, 0x7f000001, 017700000001
+    try:
+        packed = socket.inet_aton(host)
+    except (OSError, UnicodeError):
+        return None
+    return ipaddress.ip_address(packed)
+
+
 def _is_safe_webhook_url(url: str) -> bool:
-    """Validate webhook URL against SSRF vectors.
+    """Validate webhook URL against SSRF vectors (static checks only).
 
     - scheme must be http or https only
     - reject empty / file/ftp/gopher etc
-    - block localhost, 127.0.0.1, ::1, 0.0.0.0, 10/8, 192.168/16, 172.16-31/12, 169.254.169.254, metadata.google.internal
+    - block localhost, loopback, link-local and private ranges
+    - block IP literals in every notation (127.0.0.1, 2130706433, 0x7f000001)
+
+    Hostnames are additionally checked after DNS resolution by
+    `_is_safe_webhook_url_resolved` (see `dispatch`).
     """
     if not url or not url.strip():
         return False
@@ -38,41 +74,58 @@ def _is_safe_webhook_url(url: str) -> bool:
         return False
     if not parsed.netloc or not parsed.hostname:
         return False
-    host = parsed.hostname.lower()
+    # Normalise the host: strip the trailing root dot ("metadata.google.internal.")
+    host = parsed.hostname.lower().rstrip(".")
+    if not host:
+        return False
     # Direct blocked hosts
-    if host in ("localhost", "127.0.0.1", "::1", "0.0.0.0", "metadata.google.internal", "169.254.169.254"):
+    if host in ("localhost", "metadata.google.internal", "instance-data.ec2.internal"):
         return False
-    # IPv4 private ranges
-    if host.startswith("10."):
+    # IP literal in any notation
+    literal = _host_to_ip(host)
+    if literal is not None:
+        return not _is_blocked_ip(literal)
+    # Hostname: reject obvious internal-only names
+    return not (
+        host.endswith(".localhost") or host.endswith(".internal") or host.endswith(".local")
+    )
+
+
+async def _is_safe_webhook_url_resolved(url: str) -> bool:
+    """Static URL checks plus DNS resolution of the target host.
+
+    Resolves the hostname and rejects it when any resolved address points to
+    a loopback/private/link-local range (DNS rebinding / wildcard DNS such as
+    127.0.0.1.nip.io).
+    """
+    if not _is_safe_webhook_url(url):
         return False
-    if host.startswith("192.168."):
-        return False
-    if host.startswith("172."):
-        parts = host.split(".")
-        if len(parts) >= 2:
-            try:
-                second = int(parts[1])
-                if 16 <= second <= 31:
-                    return False
-            except ValueError:
-                pass
-    # Cloud metadata IP (also covers 169.254.169.254 already)
-    if host.startswith("169.254."):
-        return False
-    # Try ipaddress check for robustness (e.g. 0x7f.0.0.1 etc not caught above, but extra safety)
     try:
-        ip = ipaddress.ip_address(host)
-        if ip.is_loopback or ip.is_private or ip.is_link_local:
-            # ip.is_private covers 10/8, 172.16/12, 192.168/16
-            # but also blocks legitimate private webhooks intentionally for MVP
+        parsed = urlparse(url.strip())
+        host = (parsed.hostname or "").lower().rstrip(".")
+        if not host:
             return False
-        # block cloud metadata explicitly
-        if str(ip) == "169.254.169.254":
+        if _host_to_ip(host) is not None:
+            return True  # already validated as a literal IP
+        infos = await asyncio.to_thread(
+            socket.getaddrinfo, host, parsed.port or (443 if parsed.scheme == "https" else 80),
+            type=socket.SOCK_STREAM,
+        )
+        if not infos:
             return False
-    except ValueError:
-        # hostname is not an IP, already checked string cases
-        pass
-    return True
+        for info in infos:
+            address = info[4][0]
+            try:
+                ip = ipaddress.ip_address(address)
+            except ValueError:
+                return False
+            if _is_blocked_ip(ip):
+                logger.warning("webhook host %s resolves to blocked address %s", host, address)
+                return False
+        return True
+    except Exception as e:
+        logger.warning("could not resolve webhook host: %s", e)
+        return False
 
 
 def _default_rules() -> list[AlertRule]:
@@ -465,7 +518,7 @@ class AlertManager:
                 _client = httpx.AsyncClient(timeout=5)
             async with _client as client:
                 for url in generic_urls:
-                    if not _is_safe_webhook_url(url):
+                    if not await _is_safe_webhook_url_resolved(url):
                         last_error = "blocked unsafe url"
                         logger.warning("blocked unsafe webhook url %s for alert %s", url, alert.alert_id)
                         continue
@@ -481,7 +534,7 @@ class AlertManager:
                         logger.error("webhook dispatch failed for %s: %s", url, e)
 
                 for url in discord_urls:
-                    if not _is_safe_webhook_url(url):
+                    if not await _is_safe_webhook_url_resolved(url):
                         last_error = "blocked unsafe url"
                         logger.warning("blocked unsafe discord url %s for alert %s", url, alert.alert_id)
                         continue

@@ -187,21 +187,31 @@ class BinanceRESTPoller:
             return []
 
     async def get_funding_rate(self, symbol: str) -> dict | None:
-        """Get current funding rate from Binance REST."""
+        """Get current funding rate from Binance REST.
+
+        `/fapi/v1/fundingRate` answers with a list of records (newest last),
+        so the most recent entry is used.
+        """
         try:
             resp = await self.client.get(
                 f"{self.rest_url}/fapi/v1/fundingRate",
-                params={"symbol": symbol}
+                params={"symbol": symbol, "limit": 1}
             )
             resp.raise_for_status()
             data = resp.json()
+            if isinstance(data, list):
+                if not data:
+                    return None
+                data = data[-1]
+            if not isinstance(data, dict):
+                return None
             return {
-                "symbol": data["symbol"],
+                "symbol": data.get("symbol", symbol),
                 "funding_rate": float(data["fundingRate"]),
                 "funding_time": int(data["fundingTime"]),
                 "mark_price": float(data.get("markPrice", 0))
             }
-        except httpx.HTTPError as e:
+        except (httpx.HTTPError, KeyError, ValueError, TypeError) as e:
             logger.error(f"Error fetching funding rate for {symbol}: {e}")
             return None
 
@@ -215,11 +225,11 @@ class BinanceRESTPoller:
             resp.raise_for_status()
             data = resp.json()
             return {
-                "symbol": data["symbol"],
+                "symbol": data.get("symbol", symbol),
                 "open_interest": float(data["openInterest"]),
-                "timestamp": int(data["timestamp"])
+                "timestamp": int(data.get("time", data.get("timestamp", 0)))
             }
-        except httpx.HTTPError as e:
+        except (httpx.HTTPError, KeyError, ValueError, TypeError) as e:
             logger.error(f"Error fetching open interest for {symbol}: {e}")
             return None
 
@@ -228,18 +238,24 @@ class BinanceRESTPoller:
         try:
             resp = await self.client.get(
                 f"{self.rest_url}/futures/data/topLongShortPositionRatio",
-                params={"symbol": symbol}
+                params={"symbol": symbol, "period": "5m", "limit": 1}
             )
             resp.raise_for_status()
             data = resp.json()
+            if isinstance(data, list):
+                if not data:
+                    return None
+                data = data[-1]
+            if not isinstance(data, dict):
+                return None
             return {
-                "symbol": data["symbol"],
+                "symbol": data.get("symbol", symbol),
                 "long_account": float(data["longAccount"]),
                 "short_account": float(data["shortAccount"]),
                 "long_short_ratio": float(data["longShortRatio"]),
                 "timestamp": int(data["timestamp"])
             }
-        except httpx.HTTPError as e:
+        except (httpx.HTTPError, KeyError, ValueError, TypeError) as e:
             logger.error(f"Error fetching L/S ratio for {symbol}: {e}")
             return None
 
@@ -248,47 +264,59 @@ class BinanceRESTPoller:
         try:
             resp = await self.client.get(
                 f"{self.rest_url}/futures/data/takerlongshortRatio",
-                params={"symbol": symbol}
+                params={"symbol": symbol, "period": "5m", "limit": 1}
             )
             resp.raise_for_status()
             data = resp.json()
+            if isinstance(data, list):
+                if not data:
+                    return None
+                data = data[-1]
+            if not isinstance(data, dict):
+                return None
             return {
-                "symbol": data["symbol"],
+                "symbol": data.get("symbol", symbol),
                 "buy_vol": float(data["buyVol"]),
                 "sell_vol": float(data["sellVol"]),
                 "buy_sell_ratio": float(data["buySellRatio"]),
                 "timestamp": int(data["timestamp"])
             }
-        except httpx.HTTPError as e:
+        except (httpx.HTTPError, KeyError, ValueError, TypeError) as e:
             logger.error(f"Error fetching taker ratio for {symbol}: {e}")
             return None
 
     async def get_24h_ticker(self, symbol: str) -> dict | None:
-        """Get 24h ticker from Binance REST."""
+        """Get 24h ticker from Binance REST.
+
+        The futures ticker lives under `/fapi/v1/ticker/24hr` (the bare
+        `/ticker/24hr` path is rejected with HTTP 403) and reports the
+        volume as `volume`, the trade count as `count` and the close time
+        as `closeTime`.
+        """
         try:
             resp = await self.client.get(
-                f"{self.rest_url}/ticker/24hr",
+                f"{self.rest_url}/fapi/v1/ticker/24hr",
                 params={"symbol": symbol}
             )
             resp.raise_for_status()
             data = resp.json()
             return {
-                "symbol": data["symbol"],
+                "symbol": data.get("symbol", symbol),
                 "price_change": float(data["priceChange"]),
                 "price_change_percent": float(data["priceChangePercent"]),
                 "last_price": float(data["lastPrice"]),
                 "last_qty": float(data["lastQty"]),
-                "bid_price": float(data["bidPrice"]),
-                "ask_price": float(data["askPrice"]),
+                "bid_price": float(data.get("bidPrice", 0)),
+                "ask_price": float(data.get("askPrice", 0)),
                 "open_price": float(data["openPrice"]),
                 "high_price": float(data["highPrice"]),
                 "low_price": float(data["lowPrice"]),
-                "base_vol": float(data["baseVolume"]),
+                "base_vol": float(data.get("baseVolume", data.get("volume", 0))),
                 "quote_vol": float(data["quoteVolume"]),
-                "trade_count": int(data["tradeCount"]),
-                "timestamp": int(data["timestamp"])
+                "trade_count": int(data.get("tradeCount", data.get("count", 0))),
+                "timestamp": int(data.get("closeTime", data.get("timestamp", 0)))
             }
-        except httpx.HTTPError as e:
+        except (httpx.HTTPError, KeyError, ValueError, TypeError) as e:
             logger.error(f"Error fetching ticker for {symbol}: {e}")
             return None
 

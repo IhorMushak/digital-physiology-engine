@@ -128,6 +128,21 @@ class TestDataAccumulator:
         conn.close()
         acc.close()
 
+    def test_open_interest_history(self, tmp_path):
+        acc = DataAccumulator(db_path=str(tmp_path / "test.db"))
+        now = int(time.time() * 1000)
+        acc.store_open_interest("btcusdt", 100.0, now - 60_000)
+        acc.store_open_interest("btcusdt", 110.0, now)
+        acc.store_open_interest("ethusdt", 50.0, now)
+
+        history = acc.get_open_interest_history("btcusdt", hours=1)
+        assert len(history) == 2
+        # newest first
+        assert history[0]["open_interest"] == 110.0
+        assert history[1]["open_interest"] == 100.0
+        assert history[0]["symbol"] == "btcusdt"
+        acc.close()
+
     def test_store_funding_rate(self, tmp_path):
         acc = DataAccumulator(db_path=str(tmp_path / "test.db"))
         now = int(time.time() * 1000)
