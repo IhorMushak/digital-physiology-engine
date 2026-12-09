@@ -1,6 +1,11 @@
 -- Digital Physiology Engine — SQLite Schema
 -- Designed for time-series queries with appropriate indexes.
 -- Uses WAL mode for concurrent reads during writes.
+--
+-- IMPORTANT: column names and primary keys below MUST stay in sync with
+-- src/dpe/ingestion/accumulator.py (the only writer of these tables).
+-- Natural keys are used as PRIMARY KEYs so INSERT OR REPLACE de-duplicates
+-- rows instead of appending them.
 
 -- ============================================================================
 -- RAW MARKET DATA
@@ -8,19 +13,18 @@
 
 -- Kline/candlestick data (time series)
 CREATE TABLE IF NOT EXISTS klines (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    symbol      TEXT    NOT NULL,
-    interval    TEXT    NOT NULL,   -- '1m', '5m', '1h', etc.
-    open_time   REAL    NOT NULL,   -- Unix ms
-    open        REAL    NOT NULL,
-    high        REAL    NOT NULL,
-    low         REAL    NOT NULL,
-    close       REAL    NOT NULL,
-    volume      REAL    NOT NULL,
-    quote_volume REAL   NOT NULL,
+    symbol       TEXT    NOT NULL,
+    interval     TEXT    NOT NULL,   -- '1m', '5m', '1h', etc.
+    open_time    INTEGER NOT NULL,   -- Unix ms
+    open         REAL    NOT NULL,
+    high         REAL    NOT NULL,
+    low          REAL    NOT NULL,
+    close        REAL    NOT NULL,
+    volume       REAL    NOT NULL,
+    quote_volume REAL    NOT NULL,
     trades_count INTEGER NOT NULL,
-    is_closed   INTEGER NOT NULL DEFAULT 0,  -- boolean
-    created_at  REAL    NOT NULL DEFAULT (unixepoch('now', 'subsec') * 1000)
+    is_closed    INTEGER NOT NULL DEFAULT 0,  -- boolean
+    PRIMARY KEY (symbol, interval, open_time)
 );
 
 CREATE INDEX IF NOT EXISTS idx_klines_symbol_time
@@ -40,7 +44,8 @@ CREATE TABLE IF NOT EXISTS trades (
     quote_quantity  REAL    NOT NULL,
     side            TEXT    NOT NULL,   -- 'BUY' or 'SELL'
     timestamp       REAL    NOT NULL,   -- Unix ms
-    created_at      REAL    NOT NULL DEFAULT (unixepoch('now', 'subsec') * 1000)
+    created_at      REAL    NOT NULL DEFAULT (unixepoch('now', 'subsec') * 1000),
+    UNIQUE (symbol, trade_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_trades_symbol_time
@@ -53,18 +58,13 @@ CREATE INDEX IF NOT EXISTS idx_trades_timestamp
 
 -- Liquidation events (recent window, rolling)
 CREATE TABLE IF NOT EXISTS liquidations (
-    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-    symbol              TEXT    NOT NULL,
-    side                TEXT    NOT NULL,   -- 'BUY' or 'SELL'
-    order_type          TEXT    NOT NULL,   -- 'LIMIT' or 'MARKET'
-    time_in_force       TEXT    NOT NULL,   -- 'GTC', 'IOC', 'FOK'
-    price               REAL    NOT NULL,
-    quantity            REAL    NOT NULL,
-    average_price       REAL    NOT NULL,
-    status              TEXT    NOT NULL,
-    last_filled_price   REAL    NOT NULL,
-    timestamp           REAL    NOT NULL,   -- Unix ms
-    created_at          REAL    NOT NULL DEFAULT (unixepoch('now', 'subsec') * 1000)
+    symbol    TEXT    NOT NULL,
+    side      TEXT    NOT NULL,   -- 'BUY' or 'SELL'
+    price     REAL    NOT NULL,
+    quantity  REAL    NOT NULL,
+    value_usd REAL    NOT NULL,   -- notional value in USD
+    timestamp INTEGER NOT NULL,   -- Unix ms
+    PRIMARY KEY (symbol, timestamp)
 );
 
 CREATE INDEX IF NOT EXISTS idx_liquidations_symbol_time
@@ -80,12 +80,11 @@ CREATE INDEX IF NOT EXISTS idx_liquidations_timestamp
 
 -- Funding rates history
 CREATE TABLE IF NOT EXISTS funding_rates (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    symbol          TEXT    NOT NULL,
-    funding_rate    REAL    NOT NULL,
-    funding_time    REAL    NOT NULL,   -- Unix ms
-    mark_price      REAL,
-    created_at      REAL    NOT NULL DEFAULT (unixepoch('now', 'subsec') * 1000)
+    symbol       TEXT    NOT NULL,
+    funding_rate REAL    NOT NULL,
+    funding_time INTEGER NOT NULL,   -- Unix ms
+    mark_price   REAL    NOT NULL,
+    PRIMARY KEY (symbol, funding_time)
 );
 
 CREATE INDEX IF NOT EXISTS idx_funding_rates_symbol_time
@@ -94,11 +93,10 @@ CREATE INDEX IF NOT EXISTS idx_funding_rates_symbol_time
 
 -- Open interest history
 CREATE TABLE IF NOT EXISTS open_interest (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    symbol          TEXT    NOT NULL,
-    open_interest   REAL    NOT NULL,
-    timestamp       REAL    NOT NULL,   -- Unix ms
-    created_at      REAL    NOT NULL DEFAULT (unixepoch('now', 'subsec') * 1000)
+    symbol        TEXT    NOT NULL,
+    open_interest REAL    NOT NULL,
+    timestamp     INTEGER NOT NULL,   -- Unix ms
+    PRIMARY KEY (symbol, timestamp)
 );
 
 CREATE INDEX IF NOT EXISTS idx_open_interest_symbol_time
@@ -112,8 +110,9 @@ CREATE TABLE IF NOT EXISTS long_short_ratios (
     long_short_ratio    REAL    NOT NULL,
     long_account        REAL    NOT NULL,
     short_account       REAL    NOT NULL,
-    timestamp           REAL    NOT NULL,   -- Unix ms
-    created_at          REAL    NOT NULL DEFAULT (unixepoch('now', 'subsec') * 1000)
+    timestamp           INTEGER NOT NULL,   -- Unix ms
+    created_at          REAL    NOT NULL DEFAULT (unixepoch('now', 'subsec') * 1000),
+    UNIQUE (symbol, timestamp)
 );
 
 CREATE INDEX IF NOT EXISTS idx_ls_ratios_symbol_time
@@ -122,12 +121,13 @@ CREATE INDEX IF NOT EXISTS idx_ls_ratios_symbol_time
 
 -- Taker buy/sell volume history
 CREATE TABLE IF NOT EXISTS taker_volumes (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    symbol          TEXT    NOT NULL,
-    buy_volume      REAL    NOT NULL,
-    sell_volume     REAL    NOT NULL,
-    timestamp       REAL    NOT NULL,   -- Unix ms
-    created_at      REAL    NOT NULL DEFAULT (unixepoch('now', 'subsec') * 1000)
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    symbol      TEXT    NOT NULL,
+    buy_volume  REAL    NOT NULL,
+    sell_volume REAL    NOT NULL,
+    timestamp   INTEGER NOT NULL,   -- Unix ms
+    created_at  REAL    NOT NULL DEFAULT (unixepoch('now', 'subsec') * 1000),
+    UNIQUE (symbol, timestamp)
 );
 
 CREATE INDEX IF NOT EXISTS idx_taker_volumes_symbol_time
@@ -136,11 +136,9 @@ CREATE INDEX IF NOT EXISTS idx_taker_volumes_symbol_time
 
 -- Fear & Greed Index history
 CREATE TABLE IF NOT EXISTS fear_greed_index (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    value           INTEGER NOT NULL,   -- 0-100
-    classification  TEXT    NOT NULL,   -- 'Extreme Fear', 'Fear', etc.
-    timestamp       REAL    NOT NULL,   -- Unix ms
-    created_at      REAL    NOT NULL DEFAULT (unixepoch('now', 'subsec') * 1000)
+    timestamp      INTEGER PRIMARY KEY,   -- Unix ms
+    value          INTEGER NOT NULL,      -- 0-100
+    classification TEXT    NOT NULL       -- 'Extreme Fear', 'Fear', etc.
 );
 
 CREATE INDEX IF NOT EXISTS idx_fg_index_time
@@ -153,49 +151,32 @@ CREATE INDEX IF NOT EXISTS idx_fg_index_time
 
 -- Vital signs history (time series of all 6 scores)
 CREATE TABLE IF NOT EXISTS vital_signs_history (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    timestamp       REAL    NOT NULL,   -- Unix ms
-    liquidity       REAL    NOT NULL,   -- 0-100
-    volatility      REAL    NOT NULL,   -- 0-100
-    stress          REAL    NOT NULL,   -- 0-100
-    leverage        REAL    NOT NULL,   -- 0-100
-    fear            REAL    NOT NULL,   -- 0-100
-    activity        REAL    NOT NULL,   -- 0-100
-    composite_score REAL    NOT NULL,   -- 0-100 weighted composite
-    created_at      REAL    NOT NULL DEFAULT (unixepoch('now', 'subsec') * 1000)
+    timestamp        INTEGER PRIMARY KEY,   -- Unix ms
+    liquidity_score  REAL    NOT NULL,      -- 0-100
+    volatility_score REAL    NOT NULL,      -- 0-100
+    stress_score     REAL    NOT NULL,      -- 0-100
+    leverage_score   REAL    NOT NULL,      -- 0-100
+    fear_score       REAL    NOT NULL,      -- 0-100
+    activity_score   REAL    NOT NULL,      -- 0-100
+    composite_score  REAL    NOT NULL,      -- 0-100 weighted composite
+    overall_state    TEXT    NOT NULL       -- 'HEALTHY', 'TENSION', ...
 );
 
-CREATE INDEX IF NOT EXISTS idx_vital_signs_time
-    ON vital_signs_history (timestamp DESC);
-
--- Composite score index for state machine queries
 CREATE INDEX IF NOT EXISTS idx_vital_signs_composite
     ON vital_signs_history (composite_score, timestamp DESC);
 
 
 -- State history (time series of state changes)
 CREATE TABLE IF NOT EXISTS state_history (
-    id                          INTEGER PRIMARY KEY AUTOINCREMENT,
-    from_state                  TEXT    NOT NULL,   -- 'HEALTHY', 'TENSION', etc.
-    to_state                    TEXT    NOT NULL,
-    transition_type             TEXT    NOT NULL,   -- 'ESCALATION', 'RECOVERY'
-    composite_score             REAL    NOT NULL,
-    trigger_liquidity           REAL,
-    trigger_volatility          REAL,
-    trigger_stress              REAL,
-    trigger_leverage            REAL,
-    trigger_fear                REAL,
-    trigger_activity            REAL,
-    duration_in_previous_state  REAL,              -- seconds
-    timestamp                   REAL    NOT NULL,   -- Unix ms
-    created_at                  REAL    NOT NULL DEFAULT (unixepoch('now', 'subsec') * 1000)
+    timestamp       INTEGER PRIMARY KEY,   -- Unix ms
+    previous_state  TEXT,                  -- 'HEALTHY', 'TENSION', ... (NULL for the first row)
+    new_state       TEXT    NOT NULL,
+    composite_score REAL    NOT NULL,      -- 0-100
+    time_in_state   REAL    NOT NULL       -- seconds spent in previous_state
 );
 
-CREATE INDEX IF NOT EXISTS idx_state_history_time
-    ON state_history (timestamp DESC);
-
-CREATE INDEX IF NOT EXISTS idx_state_history_to_state
-    ON state_history (to_state, timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_state_history_new_state
+    ON state_history (new_state, timestamp DESC);
 
 
 -- ============================================================================

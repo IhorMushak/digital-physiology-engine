@@ -29,12 +29,13 @@ vital_signs:
     - linkusdt
     - dotusdt
 
-# Weight thresholds for each vital sign (0-100)
+# Weight thresholds for each vital sign (0-100).
+# All vital signs are stress oriented: higher score = worse.
 thresholds:
   liquidity:
-    critical: 20
-    warning: 40
-    healthy: 70
+    critical: 80
+    warning: 60
+    healthy: 30
   volatility:
     critical: 90
     warning: 70

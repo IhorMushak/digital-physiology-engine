@@ -203,7 +203,19 @@ curl -s -X POST $BASE/alerts/test | jq
 ### 5.1 Пріоритет завантаження (`src/dpe/config.py:153`)
 1. `config/settings.yaml` (дефолти)
 2. `.env` файл
-3. Environment variables з префіксом `DPE_` (перекривають усе)
+3. Environment variables (перекривають усе)
+
+Підтримуються дві форми імен:
+- **канонічна вкладена**: `DPE_ALERTS__WEBHOOK_URL`, `DPE_VITAL_SIGNS__SYMBOLS`,
+  `DPE_VITAL_SIGNS__UPDATE_INTERVAL`, `DPE_SERVER__PORT`, `DPE_BINANCE__FUTURES_REST`
+  (роздільник `__`), а також плоскі `DPE_DB_PATH`, `DPE_ENV`, `DPE_DEBUG`;
+- **legacy (старі)**: `APP_ENV`, `APP_DEBUG`, `APP_PORT`, `BINANCE_*`,
+  `ALTERNATIVE_FG_URL`, `COINGECKO_BASE_URL`, `DB_PATH`, `ALERT_*`,
+  `DPE_SYMBOLS`, `DPE_VITAL_SIGNS_INTERVAL`, `DPE_STATE_CHECK_INTERVAL`.
+
+Пріоритет: канонічна змінна → legacy змінна → YAML → вбудовані дефолти.
+`DPE_VITAL_SIGNS__SYMBOLS` приймає JSON-масив (`["btcusdt","ethusdt"]`) або
+comma-separated рядок (`btcusdt,ethusdt`).
 
 ### 5.2 `.env.example` — змінні оточення
 
@@ -239,8 +251,8 @@ vital_signs:
   update_interval: 10
   state_check_interval: 30
 
-thresholds:          # для кожного vital sign — свої пороги
-  liquidity: {critical: 20, warning: 40, healthy: 70}  # LOW = погано
+thresholds:          # для кожного vital sign — свої пороги (усі: HIGH = погано)
+  liquidity: {critical: 80, warning: 60, healthy: 30}
   volatility: {critical: 90, warning: 70, healthy: 40} # HIGH = погано
   stress: {critical: 80, warning: 60, healthy: 30}
   leverage: {critical: 85, warning: 70, healthy: 40}
@@ -335,7 +347,7 @@ curl -X POST http://localhost:8014/alerts/test -H "X-API-Key: $DPE_API_KEY" | jq
 | Команда | Що робить |
 |---|---|
 | `make install` / `uv sync` | Встановити залежності |
-| `make dev` | Запуск з reload на 8000 (`src.dpe.main:app`) |
+| `make dev` | Запуск з reload на 8000 (`dpe.api.main:app`) |
 | `uv run uvicorn dpe.api.main:app --app-dir src --port 8014 --reload` | Запуск на 8014 (LIVE) |
 | `make test` / `uv run pytest -v` | 120 тестів (pytest + pytest-asyncio) |
 | `make test-cov` | З покриттям |
@@ -425,7 +437,7 @@ digital-physiology-engine/
 ├── pyproject.toml            # Python 3.11+, FastAPI, uvicorn, httpx, aiosqlite...
 ├── uv.lock
 ├── Makefile                  # dev/test/lint/typecheck/build/run
-├── Dockerfile                # python:3.11-slim + uv sync
+├── Dockerfile                # python:3.12-slim + uv sync --frozen
 ├── docker-compose.yml        # app:8000 + volume dpe-data
 └── .env.example              # шаблон змінних оточення
 ```

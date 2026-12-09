@@ -132,7 +132,7 @@ docker compose down
 # Збереження даних: volume dpe-data мапить /app/data (SQLite)
 ```
 
-`docker-compose.yml:11` виконує `uvicorn src.dpe.main:app --host 0.0.0.0 --port 8000 --reload` всередині контейнера `python:3.11-slim`.
+`Dockerfile` виконує `uvicorn dpe.api.main:app --host 0.0.0.0 --port 8000` всередині контейнера `python:3.12-slim` (залежності ставляться через `uv sync --frozen --no-dev`, віртуальне оточення — `/app/.venv`).
 
 Відкрий:
 ```
@@ -143,7 +143,7 @@ http://localhost:8000
 
 ```bash
 make install   # uv sync
-make dev       # uv run uvicorn src.dpe.main:app --reload --port 8000
+make dev       # uv run uvicorn dpe.api.main:app --reload --port 8000
 make run       # docker compose up
 make test      # pytest -v
 make lint      # ruff check

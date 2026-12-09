@@ -49,8 +49,9 @@ class TestLiquidity:
         result = calculate_liquidity_vital_sign(snap, trades)
         assert 0 <= result.score <= 100
         assert result.name == VitalSignName.LIQUIDITY
-        # With 50 levels each side + 30 trades, depth and volume scores should push score > 10
-        assert result.score > 10
+        # Liquidity is stress oriented: a deep book with a tight spread => low score
+        assert result.score < 40
+        assert result.label == "Healthy"
         assert "spread_pct" in result.components
 
     def test_with_real_snapshot(self):
@@ -71,6 +72,9 @@ class TestLiquidity:
         snap = _make_snapshot(bid_price=100, ask_price=120, levels=5)
         result = calculate_liquidity_vital_sign(snap, [])
         assert result.score >= 0
+        # A wide spread means dry liquidity => high stress score
+        assert result.score > 80
+        assert result.label == "Critical"
         assert result.components["spread_pct"] > 10  # 20% spread
 
 
@@ -175,7 +179,8 @@ class TestFear:
 
         result = calculate_fear_vital_sign(fear_greed_index={"value": 10, "classification": "Extreme Fear"})
         assert result.name == VitalSignName.FEAR
-        assert result.score == 10
+        # Fear is stress oriented: Fear & Greed 10 (Extreme Fear) => score 90
+        assert result.score == 90
         assert result.label == "Extreme Fear"
 
     def test_neutral(self):
@@ -190,7 +195,8 @@ class TestFear:
         from dpe.vital_signs.fear import calculate_fear_vital_sign
 
         result = calculate_fear_vital_sign(fear_greed_index={"value": 90, "classification": "Extreme Greed"})
-        assert result.score == 90
+        # Fear & Greed 90 (Extreme Greed) => low stress score
+        assert result.score == 10
         assert result.label in ("Greed", "Extreme Greed")
 
     def test_fallback_none(self):
@@ -213,7 +219,8 @@ class TestFear:
         result = calculate_fear_vital_sign(
             fear_greed_index={"value": 30, "classification": "Fear"}, accumulator=acc
         )
-        assert result.score == 30
+        assert result.score == 70
+        assert result.label == "Fear"
 
 
 class TestActivity:

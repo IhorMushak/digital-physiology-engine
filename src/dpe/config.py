@@ -8,30 +8,118 @@ Loads from (in order of precedence):
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Any, Literal
 
 try:
     import yaml
 except ImportError:
     yaml = None  # type: ignore[assignment]
 
-from pydantic import BaseModel, Field, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
-def _load_yaml_config() -> dict:
+def _load_yaml_config() -> dict[str, Any]:
     """Load settings.yaml from the config directory.
 
     Returns empty dict if pyyaml is not installed or file is missing.
     """
     if yaml is None:
         return {}
-    config_path = Path(__file__).parent.parent.parent / "config" / "settings.yaml"
-    if config_path.exists():
-        with open(config_path) as f:
-            return yaml.safe_load(f) or {}
+    candidates = [
+        # repository layout: <root>/src/dpe/config.py -> <root>/config/settings.yaml
+        Path(__file__).resolve().parents[2] / "config" / "settings.yaml",
+        # running from the project directory
+        Path.cwd() / "config" / "settings.yaml",
+    ]
+    for config_path in candidates:
+        if config_path.exists():
+            with open(config_path) as f:
+                return yaml.safe_load(f) or {}
     return {}
+
+
+def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    """Merge `override` into `base`, recursing into nested dicts.
+
+    Values from `override` win; nested dicts are merged key by key so a
+    partial override (e.g. only `vital_signs.symbols` from env) does not
+    drop the remaining YAML defaults.
+    """
+    merged = dict(base)
+    for key, value in override.items():
+        current = merged.get(key)
+        if isinstance(current, dict) and isinstance(value, dict):
+            merged[key] = _deep_merge(current, value)
+        else:
+            merged[key] = value
+    return merged
+
+
+# Legacy (flat) environment variable names kept for backwards compatibility.
+# New deployments should use the nested form, e.g. DPE_ALERTS__WEBHOOK_URL.
+LEGACY_ENV_MAP: dict[str, tuple[str, ...]] = {
+    "APP_ENV": ("env",),
+    "APP_DEBUG": ("debug",),
+    "APP_PORT": ("server", "port"),
+    "BINANCE_FUTURES_WS": ("binance", "futures_ws"),
+    "BINANCE_FUTURES_REST": ("binance", "futures_rest"),
+    "BINANCE_SPOT_WS": ("binance", "spot_ws"),
+    "BINANCE_SPOT_REST": ("binance", "spot_rest"),
+    "ALTERNATIVE_FG_URL": ("alternative_fg_url",),
+    "COINGECKO_BASE_URL": ("coingecko_base_url",),
+    "DB_PATH": ("db_path",),
+    "ALERT_WEBHOOK_URL": ("alerts", "webhook_url"),
+    "ALERT_DISCORD_WEBHOOK": ("alerts", "discord_webhook"),
+    "ALERT_MIN_INTERVAL_SECONDS": ("alerts", "min_interval_seconds"),
+    "DPE_SYMBOLS": ("vital_signs", "symbols"),
+    "DPE_VITAL_SIGNS_INTERVAL": ("vital_signs", "update_interval"),
+    "DPE_STATE_CHECK_INTERVAL": ("vital_signs", "state_check_interval"),
+}
+
+
+def _legacy_env_values() -> dict[str, str]:
+    """Collect legacy env var names from the process environment and .env file.
+
+    Real environment variables win over values defined in the .env file.
+    """
+    values: dict[str, str] = {}
+    dotenv_path = Path.cwd() / ".env"
+    if dotenv_path.exists():
+        try:
+            from dotenv import dotenv_values
+
+            for key, value in dotenv_values(dotenv_path).items():
+                if value is not None:
+                    values[key] = value
+        except Exception:  # pragma: no cover - dotenv is optional at runtime
+            pass
+    values.update(os.environ)
+    return values
+
+
+def _apply_legacy_env(values: dict[str, Any]) -> None:
+    """Inject legacy flat env vars into the nested settings structure.
+
+    Only fills leaves that are not already present, so canonical variables
+    (``DPE_DB_PATH``, ``DPE_ALERTS__WEBHOOK_URL``, ...) always win.
+    """
+    legacy_values = _legacy_env_values()
+    for env_name, path in LEGACY_ENV_MAP.items():
+        raw = legacy_values.get(env_name)
+        if raw is None:
+            continue
+        node: dict[str, Any] = values
+        for part in path[:-1]:
+            child = node.get(part)
+            if not isinstance(child, dict):
+                child = {}
+                node[part] = child
+            node = child
+        if path[-1] not in node:
+            node[path[-1]] = raw
 
 
 class BinanceSettings(BaseModel):
@@ -46,10 +134,9 @@ class BinanceSettings(BaseModel):
 class VitalSignsThresholds(BaseModel):
     """Thresholds for classifying vital sign health levels.
 
-    For vital signs where LOW is bad (liquidity):
-      - critical < warning < healthy (score below critical = critical)
-    For vital signs where HIGH is bad (all others):
-      - critical > warning > healthy (score above critical = critical)
+    All vital signs are stress oriented: the score grows with the severity of
+    the observed condition, so critical > warning > healthy
+    (score above critical = critical).
     """
 
     critical: float = 80
@@ -62,7 +149,7 @@ class VitalSignsConfig(BaseModel):
 
     update_interval: float = 10.0  # seconds
     state_check_interval: float = 30.0  # seconds
-    symbols: list[str] = Field(
+    symbols: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: [
             "btcusdt",
             "ethusdt",
@@ -76,6 +163,22 @@ class VitalSignsConfig(BaseModel):
             "dotusdt",
         ]
     )
+
+    @field_validator("symbols", mode="before")
+    @classmethod
+    def _parse_symbols(cls, value: Any) -> Any:
+        """Accept a JSON list or a comma-separated string from the environment."""
+        if not isinstance(value, str):
+            return value
+        raw = value.strip()
+        if raw.startswith("["):
+            try:
+                parsed = yaml.safe_load(raw) if yaml is not None else None
+            except Exception:
+                parsed = None
+            if isinstance(parsed, list):
+                return [str(item).strip().lower() for item in parsed if str(item).strip()]
+        return [item.strip().lower() for item in raw.split(",") if item.strip()]
 
 
 class StateMachineConfig(BaseModel):
@@ -157,6 +260,7 @@ class Settings(BaseSettings):
         env_prefix="DPE_",
         env_file=".env",
         env_file_encoding="utf-8",
+        env_nested_delimiter="__",
         case_sensitive=False,
         extra="ignore",
     )
@@ -181,24 +285,25 @@ class Settings(BaseSettings):
 
     @model_validator(mode="before")
     @classmethod
-    def _load_yaml_defaults(cls, values: dict) -> dict:
-        """Load YAML config as defaults before env vars override."""
+    def _load_yaml_defaults(cls, values: dict[str, Any]) -> dict[str, Any]:
+        """Load YAML config as defaults and apply legacy flat env variables.
+
+        Precedence (highest first): canonical env vars (DPE_... / DPE_...__...),
+        legacy flat env vars, YAML file, built-in defaults.
+        """
+        merged = dict(values or {})
+        _apply_legacy_env(merged)
         yaml_data = _load_yaml_config()
-
-        # Merge YAML into values (env vars take precedence)
         if yaml_data:
-            for key, val in yaml_data.items():
-                if key not in values or values[key] is None:
-                    values[key] = val
-
-        return values
+            return _deep_merge(yaml_data, merged)
+        return merged
 
     @model_validator(mode="after")
     def _set_thresholds_defaults(self) -> Settings:
         """Ensure thresholds dict has defaults from YAML or built-in values."""
         if not self.thresholds:
             self.thresholds = {
-                "liquidity": VitalSignsThresholds(critical=20, warning=40, healthy=70),
+                "liquidity": VitalSignsThresholds(critical=80, warning=60, healthy=30),
                 "volatility": VitalSignsThresholds(critical=90, warning=70, healthy=40),
                 "stress": VitalSignsThresholds(critical=80, warning=60, healthy=30),
                 "leverage": VitalSignsThresholds(critical=85, warning=70, healthy=40),

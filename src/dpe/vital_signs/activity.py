@@ -41,13 +41,11 @@ def calculate_activity_vital_sign(
         recent_klines: list of recent kline dicts
         whale_activity: dict with whale move counts by symbol
         accumulator: DataAccumulator for accessing historical data
-        thresholds: VitalSignsThresholds for label determination
+        thresholds: VitalSignsThresholds (kept for API compatibility, unused)
 
     Returns:
         VitalSign object with score 0-100 and label
     """
-    thresholds = thresholds or VitalSignsThresholds()
-
     try:
         # Calculate trade-based activity
         if recent_trades and len(recent_trades) > 0:
@@ -85,7 +83,9 @@ def calculate_activity_vital_sign(
         composite = trade_score * 0.4 + volume_score * 0.4 + whale_bonus * 0.2
         score = min(100, max(0, int(round(composite))))
 
-        # Determine label
+        # Determine label (intensity scale: higher score = busier market).
+        # The thresholds describe health levels of the other vital signs, they
+        # do not apply to the activity intensity scale.
         if score <= 20:
             label = "Quiet"
         elif score <= 40:
@@ -96,19 +96,6 @@ def calculate_activity_vital_sign(
             label = "High"
         else:
             label = "Very High"
-
-        # Override with threshold-based labels if configured
-        if thresholds.critical:
-            if score <= thresholds.critical:
-                label = "Quiet"
-            elif score <= thresholds.warning:
-                label = "Low"
-            elif score <= thresholds.healthy:
-                label = "Moderate"
-            elif score <= 80:
-                label = "High"
-            else:
-                label = "Very High"
 
         whale_count = float(sum(whale_activity.values())) if whale_activity else 0.0
         # Handle both list and dict kline formats

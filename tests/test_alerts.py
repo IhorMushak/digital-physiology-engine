@@ -49,9 +49,9 @@ class TestAlertManagerCheck:
 
     def test_no_alert_for_healthy(self):
         mgr = AlertManager()
-        # liquidity 10 is critical dry (<20) so use healthy liquidity 80 to represent truly healthy organism
+        # All vital signs are stress oriented: low score = healthy
         snap = VitalSignsSnapshot(
-            liquidity=_make_vital(VitalSignName.LIQUIDITY, 80),
+            liquidity=_make_vital(VitalSignName.LIQUIDITY, 20),
             volatility=_make_vital(VitalSignName.VOLATILITY, 10),
             stress=_make_vital(VitalSignName.STRESS, 10),
             leverage=_make_vital(VitalSignName.LEVERAGE, 10),
@@ -61,6 +61,27 @@ class TestAlertManagerCheck:
         )
         alerts = mgr.check(OrganismState.HEALTHY, 10.0, snap)
         assert len(alerts) == 0
+
+    def test_liquidity_dry_up_triggers(self):
+        mgr = AlertManager(rules=[
+            AlertRule(rule_id="rule_vital_liquidity_critical", name="Liquidity Dry-Up", state_triggers=[],
+                      vital_sign_thresholds={"liquidity": 80}, min_interval_seconds=0)
+        ])
+        snap = _make_snapshot(others=20)
+        snap.liquidity = _make_vital(VitalSignName.LIQUIDITY, 95)
+        alerts = mgr.check(OrganismState.HEALTHY, 30.0, snap)
+        assert len(alerts) == 1
+        assert alerts[0].rule_id == "rule_vital_liquidity_critical"
+
+    def test_healthy_liquidity_does_not_trigger(self):
+        mgr = AlertManager(rules=[
+            AlertRule(rule_id="rule_vital_liquidity_critical", name="Liquidity Dry-Up", state_triggers=[],
+                      vital_sign_thresholds={"liquidity": 80}, min_interval_seconds=0)
+        ])
+        snap = _make_snapshot(others=20)
+        snap.liquidity = _make_vital(VitalSignName.LIQUIDITY, 15)
+        alerts = mgr.check(OrganismState.HEALTHY, 20.0, snap)
+        assert alerts == []
 
     def test_cooldown_prevents_duplicate(self):
         mgr = AlertManager(rules=[

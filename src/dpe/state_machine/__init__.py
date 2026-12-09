@@ -16,9 +16,9 @@ Exports:
 - StateMachineSnapshot
 """
 
-# Default thresholds for label determination
+# Default thresholds for label determination (stress oriented: higher = worse)
 DEFAULT_THRESHOLDS = {
-    "liquidity": {"critical": 20, "warning": 40, "healthy": 70},
+    "liquidity": {"critical": 80, "warning": 60, "healthy": 30},
     "volatility": {"critical": 90, "warning": 70, "healthy": 40},
     "stress": {"critical": 80, "warning": 60, "healthy": 30},
     "leverage": {"critical": 85, "warning": 70, "healthy": 40},

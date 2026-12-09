@@ -4,7 +4,7 @@ install:
 	uv sync
 
 dev:
-	uv run uvicorn src.dpe.main:app --reload --port 8000
+	uv run uvicorn dpe.api.main:app --reload --port 8000
 
 test:
 	uv run pytest -v

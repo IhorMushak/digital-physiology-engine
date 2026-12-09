@@ -2,15 +2,15 @@
 
 Calculates market fear/sentiment from Fear & Greed Index and social sentiment.
 
-Score 0-100:
+Score 0-100 (stress oriented, higher = worse, like every other vital sign):
 - 0-20: EXTREME GREED
 - 20-40: GREED
 - 40-60: NEUTRAL
 - 60-80: FEAR
 - 80-100: EXTREME FEAR
 
-Note: Lower score = more fear, higher score = more greed.
-This is inverted compared to other vital signs.
+The raw Fear & Greed index runs the other way round (0 = Extreme Fear,
+100 = Extreme Greed), so the score is the inverse of the index value.
 """
 
 import logging
@@ -31,8 +31,8 @@ def calculate_fear_vital_sign(
 ) -> VitalSign:
     """Calculate fear vital sign from Fear & Greed Index and sentiment data.
 
-    Score 0-100 (inverted):
-    - 0-20: EXTREME GREED (high score = greed)
+    Score 0-100 (higher = more fear = worse):
+    - 0-20: EXTREME GREED
     - 20-40: GREED
     - 40-60: NEUTRAL
     - 60-80: FEAR
@@ -64,27 +64,22 @@ def calculate_fear_vital_sign(
             else:
                 fg_value = 50  # default neutral
 
-        # Invert: Fear & Greed Index has 0=Extreme Fear, 100=Extreme Greed
-        # But our scale: 0=Extreme Fear, 100=Extreme Greed
-        # So we use the value directly but need to map:
-        # F&G: 0-100 where 0=Extreme Fear, 100=Extreme Greed
-        # Our scale: 0-100 where 0=Extreme Fear, 100=Extreme Greed
-        # They're the same direction, so use fg_value directly
-
-        score = int(fg_value)  # 0-100
+        # Fear & Greed index: 0 = Extreme Fear, 100 = Extreme Greed.
+        # The vital sign score is stress oriented (higher = worse), so it is
+        # the inverse of the index value.
+        score = min(100, max(0, 100 - int(fg_value)))
 
         # Determine label - fixed mapping ONLY, ignore thresholds for fear
-        # 0-20 Extreme Fear, 20-40 Fear, 40-60 Neutral, 60-80 Greed, 80-100 Extreme Greed
         if score <= 20:
-            label = "Extreme Fear"
+            label = "Extreme Greed"
         elif score <= 40:
-            label = "Fear"
+            label = "Greed"
         elif score <= 60:
             label = "Neutral"
         elif score <= 80:
-            label = "Greed"
+            label = "Fear"
         else:
-            label = "Extreme Greed"
+            label = "Extreme Fear"
         # thresholds param kept for API compat but intentionally ignored for fear
 
         fg_class = "Neutral"

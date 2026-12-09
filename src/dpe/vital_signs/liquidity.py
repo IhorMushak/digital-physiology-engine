@@ -24,10 +24,11 @@ def calculate_liquidity_vital_sign(
 ) -> VitalSign:
     """Calculate liquidity vital sign from order book and trade data.
 
-    Score 0-100:
-    - 0-20: CRITICAL - liquidity evaporated, spread huge
-    - 20-40: WARNING - spread widening, depth thinning
-    - 70-100: HEALTHY - tight spread, deep book
+    Score 0-100 (stress oriented, higher = worse, like every other vital sign):
+    - 0-30: HEALTHY - tight spread, deep book
+    - 30-60: NEUTRAL
+    - 60-80: WARNING - spread widening, depth thinning
+    - 80-100: CRITICAL - liquidity evaporated, spread huge
 
     Args:
         order_book_snapshot: OrderBookSnapshot or dict with bids/asks
@@ -70,21 +71,22 @@ def calculate_liquidity_vital_sign(
         asks_count = len(getattr(order_book_snapshot, "asks", []))
         depth_score = min(100, (bids_count + asks_count) / 200 * 100)
 
-        # Volume score removed per spec; liquidity = depth + spread only
-        # score = depth*0.5 + (100 - spread_score)*0.5  -> high score = more liquid = healthy
+        # Volume score removed per spec; liquidity = depth + spread only.
+        # health = depth*0.5 + (100 - spread_score)*0.5  -> high health = liquid market.
+        # The vital sign score is stress oriented, so it is the inverse of health.
         trade_count = len(recent_trades) if recent_trades else 0
-        composite = depth_score * 0.5 + (100 - spread_score) * 0.5
-        score = min(100, max(0, int(round(composite))))
+        health = depth_score * 0.5 + (100 - spread_score) * 0.5
+        score = min(100, max(0, int(round(100 - health))))
 
         # Fixed label mapping (thresholds param kept but ignored)
-        if score <= 20:
-            label = "Critical"
-        elif score <= 40:
-            label = "Warning"
-        elif score <= 70:
-            label = "Neutral"
-        else:
+        if score <= 30:
             label = "Healthy"
+        elif score <= 60:
+            label = "Neutral"
+        elif score <= 80:
+            label = "Warning"
+        else:
+            label = "Critical"
 
         components = {
             "spread_pct": round(spread_pct * 100, 2),

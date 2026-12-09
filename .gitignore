@@ -9,5 +9,6 @@ __pycache__/
 dist/
 build/
 data/*.db
+data/*.db-*
 data/*.sqlite
-uv.lock
+data/*.sqlite-*

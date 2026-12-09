@@ -146,7 +146,7 @@ def _default_rules() -> list[AlertRule]:
             name="Liquidity Dry-Up",
             enabled=True,
             state_triggers=[],
-            vital_sign_thresholds={"liquidity": 20},
+            vital_sign_thresholds={"liquidity": 80},
             min_interval_seconds=min_interval,
             webhook_url=webhook_url,
             discord_webhook=discord_webhook,
@@ -183,7 +183,8 @@ class AlertManager:
 
         Returns list of triggered AlertEvent (already stored in history).
         Respects cooldown via min_interval_seconds per rule_id.
-        Supports inverted logic for liquidity (low score = bad).
+        All vital signs are stress oriented: a score above the rule threshold
+        means the condition is critical.
         Builds rich title/message with drivers, recommendation, critical values.
         """
         now_ms = time.time() * 1000
@@ -202,27 +203,20 @@ class AlertManager:
             "activity": vital_signs.activity,
         }
 
-        # Precompute risk drivers (top vitals elevated)
-        # For most vitals, >60 is elevated; for liquidity, <20-30 is dry (inverted)
+        # Precompute risk drivers (top vitals elevated).
+        # All vital signs are stress oriented: higher score = worse.
         def _risk_items():
             items = []
             for k, vs in vital_by_name.items():
                 sc = float(vs.score)
-                if k == "liquidity":
-                    if sc < 30:
-                        items.append((k, vs, sc))
-                else:
-                    if sc > 60:
-                        items.append((k, vs, sc))
-            # sort by risk severity: liquidity low => high risk, others high score => high risk
-            def _risk_score(t):
-                kk, _, ss = t
-                return (100 - ss) if kk == "liquidity" else ss
-            items.sort(key=_risk_score, reverse=True)
+                if sc > 60:
+                    items.append((k, vs, sc))
+            # sort by risk severity: higher score = higher risk
+            items.sort(key=lambda t: t[2], reverse=True)
             return items
 
         risk_drivers = _risk_items()
-        # Title drivers string: vitals >60 plus liquidity dry, else composite fallback
+        # Title drivers string: vitals with an elevated score, else composite fallback
         _emoji_map = {
             OrganismState.HEALTHY: "🟢",
             OrganismState.TENSION: "🟡",
@@ -261,7 +255,7 @@ class AlertManager:
                 should_fire = True
                 fire_reasons.append(f"state={state.value}")
 
-            # Vital sign thresholds (inverted for liquidity)
+            # Vital sign thresholds (all vital signs: higher score = worse)
             if rule.vital_sign_thresholds:
                 for vs_name, threshold in rule.vital_sign_thresholds.items():
                     # Normalise key to lower
@@ -271,17 +265,10 @@ class AlertManager:
                         continue
                     vs_obj = vital_by_name.get(key)
                     label = vs_obj.label if vs_obj else ""
-                    if key == "liquidity":
-                        # low score = dry = bad
-                        if score < float(threshold):
-                            should_fire = True
-                            fire_reasons.append(f"{key} {score:.0f} ({label}) < {threshold:.0f} dry")
-                            break
-                    else:
-                        if score > float(threshold):
-                            should_fire = True
-                            fire_reasons.append(f"{key} {score:.0f} ({label}) > {threshold:.0f}")
-                            break
+                    if score > float(threshold):
+                        should_fire = True
+                        fire_reasons.append(f"{key} {score:.0f} ({label}) > {threshold:.0f}")
+                        break
 
             if not should_fire:
                 continue
@@ -289,14 +276,10 @@ class AlertManager:
             # Determine severity — more granular
             if rule.rule_id == "rule_state_SHOCK" or state == OrganismState.ACUTE_SHOCK or rule.rule_id == "rule_vital_liquidity_critical":
                 severity = AlertSeverity.CRITICAL
-            elif vital_str_dict.get("liquidity", 100) < 20:
+            elif vital_str_dict.get("liquidity", 0) > 80:
                 # dry liquidity anywhere is critical
                 severity = AlertSeverity.CRITICAL
-            elif state == OrganismState.STRESS or state == OrganismState.TENSION:
-                severity = AlertSeverity.WARNING
-            elif rule.rule_id in ("rule_vital_stress_high", "rule_vital_volatility_high", "rule_vital_fear_high"):
-                severity = AlertSeverity.WARNING
-            elif any(v > 80 for k, v in vital_str_dict.items() if k != "liquidity"):
+            elif state == OrganismState.STRESS or state == OrganismState.TENSION or rule.rule_id in ("rule_vital_stress_high", "rule_vital_volatility_high", "rule_vital_fear_high") or any(v > 80 for v in vital_str_dict.values()):
                 severity = AlertSeverity.WARNING
             else:
                 severity = AlertSeverity.INFO

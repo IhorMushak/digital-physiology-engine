@@ -14,17 +14,19 @@ from typing import List
 
 __all__ = ["CausalEdge", "CausalGraphSnapshot", "calculate_causal_edges"]
 
-# Default causal graph structure (learned from data, can be updated)
+# Default causal graph structure (learned from data, can be updated).
+# Every vital sign is stress oriented (higher score = worse), so a causal
+# relation between two subsystems is positive when both deteriorate together.
 _DEFAULT_EDGES = [
     # (source, target, default_correlation, default_lag_seconds)
-    ("liquidity", "volatility", -0.4, 30),   # Poor liquidity → higher volatility
+    ("liquidity", "volatility", 0.4, 30),   # Drying liquidity → higher volatility
     ("volatility", "liquidity", 0.5, 60),    # High volatility → liquidity withdrawal
     ("leverage", "stress", 0.7, 120),        # High leverage → stress conditions
     ("stress", "leverage", -0.3, 180),       # Stress → deleveraging
-    ("fear", "activity", 0.6, 30),           # Fear → reduced activity (or increased panic trading)
+    ("fear", "activity", 0.6, 30),           # Fear → panic trading (more activity)
     ("activity", "fear", -0.5, 120),         # High activity → changing sentiment
-    ("liquidity", "stress", 0.8, 60),        # Poor liquidity → stress
-    ("stress", "liquidity", -0.4, 120),      # Stress → liquidity evaporation
+    ("liquidity", "stress", 0.8, 60),        # Drying liquidity → stress
+    ("stress", "liquidity", 0.4, 120),       # Stress → liquidity evaporation
 ]
 
 

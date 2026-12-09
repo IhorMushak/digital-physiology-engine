@@ -4,11 +4,13 @@ services:
     ports:
       - "8000:8000"
     env_file:
-      - .env
+      - path: .env
+        required: false
     volumes:
-      - .:/app
+      # Only the database is mounted: bind-mounting the whole source tree
+      # would shadow the virtualenv created inside the image.
       - dpe-data:/app/data
-    command: uvicorn src.dpe.main:app --host 0.0.0.0 --port 8000 --reload
+    restart: unless-stopped
 
 volumes:
   dpe-data:

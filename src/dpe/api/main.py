@@ -865,16 +865,9 @@ async def post_alerts_test(
             _risk = []
             for _k, _vs in _vbn.items():
                 _sc = float(_vs.score)
-                if _k == "liquidity":
-                    if _sc < 30:
-                        _risk.append((_k, _vs, _sc))
-                else:
-                    if _sc > 60:
-                        _risk.append((_k, _vs, _sc))
-            def _rs(t):
-                kk, _, ss = t
-                return (100 - ss) if kk == "liquidity" else ss
-            _risk.sort(key=_rs, reverse=True)
+                if _sc > 60:
+                    _risk.append((_k, _vs, _sc))
+            _risk.sort(key=lambda t: t[2], reverse=True)
             _emoji_map = {OrganismState.HEALTHY:"🟢", OrganismState.TENSION:"🟡", OrganismState.STRESS:"🟠", OrganismState.ACUTE_SHOCK:"🔴"}
             _emoji = _emoji_map.get(state, "⚠️")
             if _risk:

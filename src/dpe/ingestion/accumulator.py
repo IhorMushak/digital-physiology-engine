@@ -23,6 +23,86 @@ DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
 logger = logging.getLogger(__name__)
 
+SCHEMA_FILENAME = "schema.sql"
+
+# Columns expected in the tables this module writes to. If an existing
+# database has a different shape (e.g. it was created by an older revision of
+# schema.sql), the table is rebuilt and the data is copied over.
+_EXPECTED_COLUMNS: dict[str, tuple[str, ...]] = {
+    "klines": (
+        "symbol",
+        "interval",
+        "open_time",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "quote_volume",
+        "trades_count",
+        "is_closed",
+    ),
+    "liquidations": ("symbol", "side", "price", "quantity", "value_usd", "timestamp"),
+    "funding_rates": ("symbol", "funding_rate", "funding_time", "mark_price"),
+    "open_interest": ("symbol", "open_interest", "timestamp"),
+    "fear_greed_index": ("timestamp", "value", "classification"),
+    "vital_signs_history": (
+        "timestamp",
+        "liquidity_score",
+        "volatility_score",
+        "stress_score",
+        "leverage_score",
+        "fear_score",
+        "activity_score",
+        "composite_score",
+        "overall_state",
+    ),
+    "state_history": (
+        "timestamp",
+        "previous_state",
+        "new_state",
+        "composite_score",
+        "time_in_state",
+    ),
+}
+
+# SQL expressions used to fill a current column from a legacy table.
+# Format: current column -> (referenced legacy columns, SQL expression).
+_LEGACY_COLUMN_SOURCES: dict[str, dict[str, tuple[tuple[str, ...], str]]] = {
+    "klines": {"is_closed": (("is_closed",), "COALESCE(is_closed, 0)")},
+    "liquidations": {"value_usd": (("price", "quantity"), "COALESCE(price * quantity, 0)")},
+    "funding_rates": {"mark_price": (("mark_price",), "COALESCE(mark_price, 0)")},
+    "fear_greed_index": {},
+    "vital_signs_history": {
+        "liquidity_score": (("liquidity",), "COALESCE(liquidity, 0)"),
+        "volatility_score": (("volatility",), "COALESCE(volatility, 0)"),
+        "stress_score": (("stress",), "COALESCE(stress, 0)"),
+        "leverage_score": (("leverage",), "COALESCE(leverage, 0)"),
+        "fear_score": (("fear",), "COALESCE(fear, 0)"),
+        "activity_score": (("activity",), "COALESCE(activity, 0)"),
+        "overall_state": ((), "'UNKNOWN'"),
+    },
+    "state_history": {
+        "previous_state": (("from_state",), "from_state"),
+        "new_state": (("to_state",), "to_state"),
+        "time_in_state": (
+            ("duration_in_previous_state",),
+            "COALESCE(duration_in_previous_state, 0)",
+        ),
+    },
+}
+
+# Fallback literals used when neither the column nor its legacy source exists.
+_FALLBACK_COLUMN_VALUES: dict[str, str] = {
+    "is_closed": "0",
+    "value_usd": "0",
+    "mark_price": "0",
+    "overall_state": "'UNKNOWN'",
+    "previous_state": "NULL",
+    "new_state": "'UNKNOWN'",
+    "time_in_state": "0",
+}
+
 
 class DataAccumulator:
     """Accumulates and stores market data into SQLite database."""
@@ -42,17 +122,98 @@ class DataAccumulator:
         return self._conn
 
     def _init_db(self):
-        """Initialize database tables."""
+        """Initialize database tables (and migrate outdated ones)."""
         conn = self._get_conn()
-        schema_relative = "src/dpe/ingestion/schema.sql"
-        schema_path = Path(__file__).parent.parent / schema_relative
+        schema_path = Path(__file__).parent / SCHEMA_FILENAME
+        legacy_tables = self._detect_legacy_tables(conn)
+        if legacy_tables:
+            logger.info("Migrating legacy tables: %s", ", ".join(sorted(legacy_tables)))
+            self._detach_legacy_tables(conn, legacy_tables)
         if schema_path.exists():
             with open(schema_path) as f:
                 conn.executescript(f.read())
         else:
             # Fallback: create basic tables
             self._create_basic_tables(conn)
-        logger.info(f"Database initialized at {self.db_path}")
+        if legacy_tables:
+            self._copy_legacy_data(conn, legacy_tables)
+            conn.commit()
+        logger.info("Database initialized at %s", self.db_path)
+
+    # ── schema migration helpers ───────────────────────────────────────────
+
+    @staticmethod
+    def _table_columns(conn: sqlite3.Connection, table: str) -> list[str]:
+        """Return column names of `table` (empty list if the table is absent)."""
+        return [row[1] for row in conn.execute(f"PRAGMA table_info({table})")]
+
+    def _detect_legacy_tables(self, conn: sqlite3.Connection) -> set[str]:
+        """Find tables whose columns do not match the current schema.
+
+        A table is considered legacy when it misses expected columns or when
+        it still carries the surrogate ``id`` primary key of the old schema
+        (which would make INSERT OR REPLACE append duplicates).
+        """
+        legacy: set[str] = set()
+        for table, expected in _EXPECTED_COLUMNS.items():
+            columns = self._table_columns(conn, table)
+            if not columns:
+                continue
+            if not set(expected).issubset(columns) or "id" in columns:
+                legacy.add(table)
+        return legacy
+
+    @staticmethod
+    def _detach_legacy_tables(conn: sqlite3.Connection, tables: set[str]) -> None:
+        """Rename legacy tables and drop their indexes/views.
+
+        Renaming happens before the current schema is applied, so the fresh
+        tables are created from scratch. Explicit indexes and the maintenance
+        views are dropped first: SQLite would otherwise attach them to the
+        renamed table.
+        """
+        conn.execute("DROP VIEW IF EXISTS v_recent_vital_signs")
+        conn.execute("DROP VIEW IF EXISTS v_recent_state_changes")
+        for table in tables:
+            legacy_name = f"{table}__legacy"
+            indexes = [
+                row[0]
+                for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'index' "
+                    "AND tbl_name = ? AND sql IS NOT NULL",
+                    (table,),
+                )
+            ]
+            for index in indexes:
+                conn.execute(f"DROP INDEX IF EXISTS {index}")
+            conn.execute(f"ALTER TABLE {table} RENAME TO {legacy_name}")
+
+    @staticmethod
+    def _copy_legacy_data(conn: sqlite3.Connection, tables: set[str]) -> None:
+        """Copy data from the renamed legacy tables into the current ones."""
+        for table in tables:
+            legacy_name = f"{table}__legacy"
+            expected = _EXPECTED_COLUMNS[table]
+            sources = _LEGACY_COLUMN_SOURCES.get(table, {})
+            legacy_columns = set(
+                row[1] for row in conn.execute(f"PRAGMA table_info({legacy_name})")
+            )
+            expressions: list[str] = []
+            for column in expected:
+                if column in legacy_columns:
+                    expressions.append(column)
+                    continue
+                refs, expression = sources.get(column, ((), ""))
+                if expression and all(ref in legacy_columns for ref in refs):
+                    expressions.append(expression)
+                    continue
+                fallback = _FALLBACK_COLUMN_VALUES.get(column, "NULL")
+                expressions.append(fallback)
+            conn.execute(
+                f"INSERT OR REPLACE INTO {table} ({', '.join(expected)}) "
+                f"SELECT {', '.join(expressions)} FROM {legacy_name}"
+            )
+            conn.execute(f"DROP TABLE {legacy_name}")
 
     def _create_basic_tables(self, conn: sqlite3.Connection):
         """Create basic tables if schema.sql is not available."""

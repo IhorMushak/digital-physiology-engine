@@ -95,7 +95,10 @@ class TestSettings:
         assert "liquidity" in s.thresholds
         assert "volatility" in s.thresholds
         assert "stress" in s.thresholds
-        assert s.thresholds["liquidity"].critical == 20
+        # All vital signs are stress oriented: critical > warning > healthy
+        assert s.thresholds["liquidity"].critical == 80
+        assert s.thresholds["liquidity"].warning == 60
+        assert s.thresholds["liquidity"].healthy == 30
         assert s.thresholds["volatility"].critical == 90
 
     def test_composite_weights_default_valid(self):
