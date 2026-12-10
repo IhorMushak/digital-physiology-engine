@@ -81,16 +81,14 @@ class IngestionPipeline:
                             symbol,
                             funding["funding_rate"],
                             funding["funding_time"],
-                            funding["mark_price"]
+                            funding["mark_price"],
                         )
 
                     # Get open interest (every minute)
                     oi = await rest_poller.get_open_interest(symbol)
                     if oi:
                         self.accumulator.store_open_interest(
-                            symbol,
-                            oi["open_interest"],
-                            oi["timestamp"]
+                            symbol, oi["open_interest"], oi["timestamp"]
                         )
 
                     # Get L/S ratio (every minute)
@@ -181,7 +179,7 @@ class IngestionPipeline:
                     self.accumulator.store_fear_greed(
                         fg.get("timestamp", int(time.time() * 1000)),
                         fg.get("value", 50),
-                        fg.get("classification", "Neutral")
+                        fg.get("classification", "Neutral"),
                     )
 
                 # CoinGecko trending (every hour)

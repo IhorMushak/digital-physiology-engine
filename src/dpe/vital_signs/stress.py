@@ -57,7 +57,8 @@ def calculate_stress_vital_sign(
                 now = datetime.now().timestamp() * 1000
                 recent_time = now - 60000  # 1 minute ago
                 recent_count = sum(
-                    1 for liquidation in recent_liquidations
+                    1
+                    for liquidation in recent_liquidations
                     if liquidation.get("timestamp", 0) > recent_time
                 )
                 liquidation_velocity = recent_count  # per minute

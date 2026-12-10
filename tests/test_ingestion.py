@@ -1,4 +1,3 @@
-
 """Tests for DataAccumulator ingestion."""
 
 import sqlite3
@@ -17,8 +16,18 @@ class TestDataAccumulator:
         # Binance REST kline: openTime, open, high, low, close, volume,
         # closeTime, quoteAssetVolume, trades, takerBuyBase, takerBuyQuote, ignore
         kline = [
-            now, "100.0", "110.0", "90.0", "105.0", "1000.0",
-            now + 59_999, "105000.0", 10, "500.0", "52500.0", "0",
+            now,
+            "100.0",
+            "110.0",
+            "90.0",
+            "105.0",
+            "1000.0",
+            now + 59_999,
+            "105000.0",
+            10,
+            "500.0",
+            "52500.0",
+            "0",
         ]
         acc.store_klines("btcusdt", "1m", [kline])
         result = acc.get_recent_klines("btcusdt", "1m", hours=1)
@@ -28,7 +37,7 @@ class TestDataAccumulator:
         # quote volume comes from index 7 (index 6 is the close time)
         assert result[0]["quote_volume"] == 105000.0
         assert result[0]["trades_count"] == 10
-        assert result[0]["symbol"] if "symbol" in result[0] else True
+        assert result[0].get("symbol", True)
         acc.close()
 
     def test_store_multiple_klines(self, tmp_path):
@@ -36,8 +45,18 @@ class TestDataAccumulator:
         now = int(time.time() * 1000)
         klines = [
             [
-                now + i * 60000, "100", "101", "99", "100", "10",
-                now + i * 60000 + 59_999, "1000", 5, "0", "0", "0",
+                now + i * 60000,
+                "100",
+                "101",
+                "99",
+                "100",
+                "10",
+                now + i * 60000 + 59_999,
+                "1000",
+                5,
+                "0",
+                "0",
+                "0",
             ]
             for i in range(5)
         ]
@@ -50,8 +69,18 @@ class TestDataAccumulator:
         acc = DataAccumulator(db_path=str(tmp_path / "test.db"))
         now = int(time.time() * 1000)
         kline = [
-            now, "100", "110", "90", "105", "1000",
-            now + 59_999, "105000", 10, "0", "0", "0",
+            now,
+            "100",
+            "110",
+            "90",
+            "105",
+            "1000",
+            now + 59_999,
+            "105000",
+            10,
+            "0",
+            "0",
+            "0",
         ]
         acc.store_klines("btcusdt", "1m", [kline])
         acc.store_klines("ethusdt", "1m", [kline])
@@ -119,7 +148,9 @@ class TestDataAccumulator:
                 "fear": {"score": 50 * i},
                 "activity": {"score": 60 * i},
             }
-            acc.store_vital_signs(base + i * 1000, snap, composite_score=float(i * 10), overall_state="HEALTHY")
+            acc.store_vital_signs(
+                base + i * 1000, snap, composite_score=float(i * 10), overall_state="HEALTHY"
+            )
         history = acc.get_vital_signs_history(hours=1)
         assert len(history) == 3
         acc.close()
@@ -140,6 +171,7 @@ class TestDataAccumulator:
         acc.store_open_interest("btcusdt", 12345.0, now)
         # No getter for OI directly, but ensure no error and DB has data
         import sqlite3
+
         conn = sqlite3.connect(str(tmp_path / "test.db"))
         rows = conn.execute("SELECT * FROM open_interest WHERE symbol='btcusdt'").fetchall()
         assert len(rows) == 1
@@ -166,6 +198,7 @@ class TestDataAccumulator:
         now = int(time.time() * 1000)
         acc.store_funding_rate("btcusdt", 0.0001, now, 50000.0)
         import sqlite3
+
         conn = sqlite3.connect(str(tmp_path / "test.db"))
         rows = conn.execute("SELECT * FROM funding_rates WHERE symbol='btcusdt'").fetchall()
         assert len(rows) == 1
@@ -187,8 +220,18 @@ class TestDataAccumulator:
         acc2 = DataAccumulator(db_path=str(tmp_path / "b.db"))
         now = int(time.time() * 1000)
         kline = [
-            now, "100", "110", "90", "105", "1000",
-            now + 59_999, "105000", 10, "0", "0", "0",
+            now,
+            "100",
+            "110",
+            "90",
+            "105",
+            "1000",
+            now + 59_999,
+            "105000",
+            10,
+            "0",
+            "0",
+            "0",
         ]
         acc1.store_klines("btcusdt", "1m", [kline])
         assert len(acc1.get_recent_klines("btcusdt", "1m", hours=1)) == 1
@@ -216,10 +259,22 @@ class TestDataAccumulator:
             acc.store_klines(
                 "btcusdt",
                 "1m",
-                [[
-                    int(time.time() * 1000), "100", "110", "90", "105", "1000",
-                    int(time.time() * 1000) + 59_999, "105000", 10, "0", "0", "0",
-                ]],
+                [
+                    [
+                        int(time.time() * 1000),
+                        "100",
+                        "110",
+                        "90",
+                        "105",
+                        "1000",
+                        int(time.time() * 1000) + 59_999,
+                        "105000",
+                        10,
+                        "0",
+                        "0",
+                        "0",
+                    ]
+                ],
             )
 
         thread = threading.Thread(target=worker)
@@ -260,10 +315,22 @@ class TestDataAccumulator:
             acc.store_klines(
                 "btcusdt",
                 "1m",
-                [[
-                    int(time.time() * 1000), "100", "110", "90", "105", "1000",
-                    int(time.time() * 1000) + 59_999, "105000", 10, "0", "0", "0",
-                ]],
+                [
+                    [
+                        int(time.time() * 1000),
+                        "100",
+                        "110",
+                        "90",
+                        "105",
+                        "1000",
+                        int(time.time() * 1000) + 59_999,
+                        "105000",
+                        10,
+                        "0",
+                        "0",
+                        "0",
+                    ]
+                ],
             )
             results.append(len(acc.get_recent_klines("btcusdt", "1m", hours=1)))
 

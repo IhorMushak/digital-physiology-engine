@@ -51,16 +51,18 @@ def _poller(payloads):
 
 @pytest.mark.asyncio
 async def test_funding_rate_accepts_list_response():
-    poller = _poller({
-        "/fapi/v1/fundingRate": [
-            {
-                "symbol": "BTCUSDT",
-                "fundingTime": 1700000000000,
-                "fundingRate": "0.0001",
-                "markPrice": "50000.5",
-            }
-        ]
-    })
+    poller = _poller(
+        {
+            "/fapi/v1/fundingRate": [
+                {
+                    "symbol": "BTCUSDT",
+                    "fundingTime": 1700000000000,
+                    "fundingRate": "0.0001",
+                    "markPrice": "50000.5",
+                }
+            ]
+        }
+    )
     result = await poller.get_funding_rate("BTCUSDT")
     assert result is not None
     assert result["funding_rate"] == pytest.approx(0.0001)
@@ -71,13 +73,15 @@ async def test_funding_rate_accepts_list_response():
 
 @pytest.mark.asyncio
 async def test_open_interest_uses_time_field():
-    poller = _poller({
-        "/fapi/v1/openInterest": {
-            "symbol": "BTCUSDT",
-            "openInterest": "111165.383",
-            "time": 1700000000000,
+    poller = _poller(
+        {
+            "/fapi/v1/openInterest": {
+                "symbol": "BTCUSDT",
+                "openInterest": "111165.383",
+                "time": 1700000000000,
+            }
         }
-    })
+    )
     result = await poller.get_open_interest("BTCUSDT")
     assert result is not None
     assert result["open_interest"] == pytest.approx(111165.383)
@@ -86,17 +90,19 @@ async def test_open_interest_uses_time_field():
 
 @pytest.mark.asyncio
 async def test_long_short_ratio_accepts_list_response():
-    poller = _poller({
-        "/futures/data/topLongShortPositionRatio": [
-            {
-                "symbol": "BTCUSDT",
-                "longAccount": "0.6081",
-                "shortAccount": "0.3919",
-                "longShortRatio": "1.5516",
-                "timestamp": 1700000000000,
-            }
-        ]
-    })
+    poller = _poller(
+        {
+            "/futures/data/topLongShortPositionRatio": [
+                {
+                    "symbol": "BTCUSDT",
+                    "longAccount": "0.6081",
+                    "shortAccount": "0.3919",
+                    "longShortRatio": "1.5516",
+                    "timestamp": 1700000000000,
+                }
+            ]
+        }
+    )
     result = await poller.get_long_short_ratio("BTCUSDT")
     assert result is not None
     assert result["long_short_ratio"] == pytest.approx(1.5516)
@@ -105,17 +111,19 @@ async def test_long_short_ratio_accepts_list_response():
 
 @pytest.mark.asyncio
 async def test_taker_ratio_accepts_list_response():
-    poller = _poller({
-        "/futures/data/takerlongshortRatio": [
-            {
-                "symbol": "BTCUSDT",
-                "buyVol": "1479.62",
-                "sellVol": "866.015",
-                "buySellRatio": "1.7085",
-                "timestamp": 1700000000000,
-            }
-        ]
-    })
+    poller = _poller(
+        {
+            "/futures/data/takerlongshortRatio": [
+                {
+                    "symbol": "BTCUSDT",
+                    "buyVol": "1479.62",
+                    "sellVol": "866.015",
+                    "buySellRatio": "1.7085",
+                    "timestamp": 1700000000000,
+                }
+            ]
+        }
+    )
     result = await poller.get_taker_buy_sell_ratio("BTCUSDT")
     assert result is not None
     assert result["buy_sell_ratio"] == pytest.approx(1.7085)
@@ -123,22 +131,24 @@ async def test_taker_ratio_accepts_list_response():
 
 @pytest.mark.asyncio
 async def test_24h_ticker_uses_futures_path_and_field_names():
-    poller = _poller({
-        "/fapi/v1/ticker/24hr": {
-            "symbol": "BTCUSDT",
-            "priceChange": "2026.9",
-            "priceChangePercent": "4.247",
-            "lastPrice": "49754.10",
-            "lastQty": "0.002",
-            "openPrice": "47727.20",
-            "highPrice": "51104.40",
-            "lowPrice": "46815.10",
-            "volume": "403644.676",
-            "quoteVolume": "19756247973.12",
-            "count": 9418571,
-            "closeTime": 1700000000000,
+    poller = _poller(
+        {
+            "/fapi/v1/ticker/24hr": {
+                "symbol": "BTCUSDT",
+                "priceChange": "2026.9",
+                "priceChangePercent": "4.247",
+                "lastPrice": "49754.10",
+                "lastQty": "0.002",
+                "openPrice": "47727.20",
+                "highPrice": "51104.40",
+                "lowPrice": "46815.10",
+                "volume": "403644.676",
+                "quoteVolume": "19756247973.12",
+                "count": 9418571,
+                "closeTime": 1700000000000,
+            }
         }
-    })
+    )
     result = await poller.get_24h_ticker("BTCUSDT")
     assert result is not None
     url, params = poller.client.calls[0]

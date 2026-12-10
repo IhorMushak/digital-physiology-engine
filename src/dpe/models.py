@@ -19,6 +19,7 @@ except ImportError:  # pragma: no cover
 # Enums
 # ---------------------------------------------------------------------------
 
+
 class OrganismState(StrEnum):
     """Overall state of the Binance organism."""
 
@@ -76,6 +77,7 @@ class TransitionType(StrEnum):
 # ---------------------------------------------------------------------------
 # Raw Market Data Models
 # ---------------------------------------------------------------------------
+
 
 class TradeEvent(BaseModel):
     """Raw aggregated trade from Binance WS aggTrade stream."""
@@ -168,6 +170,7 @@ class LiquidationEvent(BaseModel):
 # Polling Data Models (REST)
 # ---------------------------------------------------------------------------
 
+
 class FundingRate(BaseModel):
     """Funding rate record from Binance REST API."""
 
@@ -238,6 +241,7 @@ class TrendingCoin(BaseModel):
 # Accumulated / Normalized Data
 # ---------------------------------------------------------------------------
 
+
 class TradeAccumulation(BaseModel):
     """Accumulated trade data over a sliding window."""
 
@@ -281,6 +285,7 @@ class OrderBookAnalysis(BaseModel):
 # ---------------------------------------------------------------------------
 # Vital Signs Models
 # ---------------------------------------------------------------------------
+
 
 class VitalSign(BaseModel):
     """Single vital sign score with metadata."""
@@ -333,6 +338,7 @@ class CompositeScore(BaseModel):
 # State Machine Models
 # ---------------------------------------------------------------------------
 
+
 class StateTransition(BaseModel):
     """Record of a state transition."""
 
@@ -362,6 +368,7 @@ class OrganismStateSnapshot(BaseModel):
 # Causal Graph Models
 # ---------------------------------------------------------------------------
 
+
 class CausalEdge(BaseModel):
     """Directed edge in the causal graph."""
 
@@ -388,6 +395,7 @@ class CausalGraphSnapshot(BaseModel):
 # Narrative Models
 # ---------------------------------------------------------------------------
 
+
 class NarrativeSegment(BaseModel):
     """Single paragraph of narrative explanation."""
 
@@ -411,6 +419,7 @@ class NarrativeOutput(BaseModel):
 # ---------------------------------------------------------------------------
 # Alert Models
 # ---------------------------------------------------------------------------
+
 
 class AlertRule(BaseModel):
     """Defines when an alert should fire."""
@@ -447,6 +456,7 @@ class AlertEvent(BaseModel):
 # ---------------------------------------------------------------------------
 # API Request/Response Models
 # ---------------------------------------------------------------------------
+
 
 class APIResponse(BaseModel):
     """Standard API response envelope."""

@@ -308,161 +308,209 @@ class DataAccumulator:
         now_ms = int(datetime.utcnow().timestamp() * 1000)
         for kline in kline_data:
             close_time = int(kline[6]) if len(kline) > 6 else now_ms
-            conn.execute("""
+            conn.execute(
+                """
                 INSERT OR REPLACE INTO klines
                 (symbol, interval, open_time, open, high, low, close, volume,
                  quote_volume, trades_count, is_closed)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (
-                symbol,
-                interval,
-                kline[0],  # open_time
-                float(kline[1]),  # open
-                float(kline[2]),  # high
-                float(kline[3]),  # low
-                float(kline[4]),  # close
-                float(kline[5]),  # volume
-                float(kline[7]) if len(kline) > 7 else 0.0,  # quote_volume
-                int(kline[8]) if len(kline) > 8 else 0,  # trades_count
-                1 if close_time <= now_ms else 0,  # is_closed
-            ))
+            """,
+                (
+                    symbol,
+                    interval,
+                    kline[0],  # open_time
+                    float(kline[1]),  # open
+                    float(kline[2]),  # high
+                    float(kline[3]),  # low
+                    float(kline[4]),  # close
+                    float(kline[5]),  # volume
+                    float(kline[7]) if len(kline) > 7 else 0.0,  # quote_volume
+                    int(kline[8]) if len(kline) > 8 else 0,  # trades_count
+                    1 if close_time <= now_ms else 0,  # is_closed
+                ),
+            )
         conn.commit()
 
-    def store_liquidation(self, symbol: str, side: str, price: float, quantity: float,
-                          value_usd: float, timestamp: int):
+    def store_liquidation(
+        self,
+        symbol: str,
+        side: str,
+        price: float,
+        quantity: float,
+        value_usd: float,
+        timestamp: int,
+    ):
         """Store liquidation event."""
         conn = self._get_conn()
-        conn.execute("""
+        conn.execute(
+            """
             INSERT OR REPLACE INTO liquidations
             (symbol, side, price, quantity, value_usd, timestamp)
             VALUES (?, ?, ?, ?, ?, ?)
-        """, (symbol, side, price, quantity, value_usd, timestamp))
+        """,
+            (symbol, side, price, quantity, value_usd, timestamp),
+        )
         conn.commit()
 
-    def store_funding_rate(self, symbol: str, funding_rate: float, funding_time: int,
-                           mark_price: float):
+    def store_funding_rate(
+        self, symbol: str, funding_rate: float, funding_time: int, mark_price: float
+    ):
         """Store funding rate record."""
         conn = self._get_conn()
-        conn.execute("""
+        conn.execute(
+            """
             INSERT OR REPLACE INTO funding_rates
             (symbol, funding_rate, funding_time, mark_price)
             VALUES (?, ?, ?, ?)
-        """, (symbol, funding_rate, funding_time, mark_price))
+        """,
+            (symbol, funding_rate, funding_time, mark_price),
+        )
         conn.commit()
 
     def store_open_interest(self, symbol: str, open_interest: float, timestamp: int):
         """Store open interest record."""
         conn = self._get_conn()
-        conn.execute("""
+        conn.execute(
+            """
             INSERT OR REPLACE INTO open_interest
             (symbol, open_interest, timestamp)
             VALUES (?, ?, ?)
-        """, (symbol, open_interest, timestamp))
+        """,
+            (symbol, open_interest, timestamp),
+        )
         conn.commit()
 
-    def store_vital_signs(self, timestamp: int, snapshot: dict, composite_score: float,
-                          overall_state: str):
+    def store_vital_signs(
+        self, timestamp: int, snapshot: dict, composite_score: float, overall_state: str
+    ):
         """Store vital signs history."""
         conn = self._get_conn()
-        conn.execute("""
+        conn.execute(
+            """
             INSERT OR REPLACE INTO vital_signs_history
             (timestamp, liquidity_score, volatility_score, stress_score,
              leverage_score, fear_score, activity_score, composite_score,
              overall_state)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (
-            timestamp,
-            snapshot.get("liquidity", {}).get("score", 0),
-            snapshot.get("volatility", {}).get("score", 0),
-            snapshot.get("stress", {}).get("score", 0),
-            snapshot.get("leverage", {}).get("score", 0),
-            snapshot.get("fear", {}).get("score", 0),
-            snapshot.get("activity", {}).get("score", 0),
-            composite_score,
-            overall_state
-        ))
+        """,
+            (
+                timestamp,
+                snapshot.get("liquidity", {}).get("score", 0),
+                snapshot.get("volatility", {}).get("score", 0),
+                snapshot.get("stress", {}).get("score", 0),
+                snapshot.get("leverage", {}).get("score", 0),
+                snapshot.get("fear", {}).get("score", 0),
+                snapshot.get("activity", {}).get("score", 0),
+                composite_score,
+                overall_state,
+            ),
+        )
         conn.commit()
 
-    def store_state_transition(self, timestamp: int, previous_state: str | None,
-                               new_state: str, composite_score: float,
-                               time_in_state: float):
+    def store_state_transition(
+        self,
+        timestamp: int,
+        previous_state: str | None,
+        new_state: str,
+        composite_score: float,
+        time_in_state: float,
+    ):
         """Store state history."""
         conn = self._get_conn()
-        conn.execute("""
+        conn.execute(
+            """
             INSERT OR REPLACE INTO state_history
             (timestamp, previous_state, new_state, composite_score, time_in_state)
             VALUES (?, ?, ?, ?, ?)
-        """, (timestamp, previous_state, new_state, composite_score, time_in_state))
+        """,
+            (timestamp, previous_state, new_state, composite_score, time_in_state),
+        )
         conn.commit()
 
     def store_fear_greed(self, timestamp: int, value: int, classification: str):
         """Store fear & greed index."""
         conn = self._get_conn()
-        conn.execute("""
+        conn.execute(
+            """
             INSERT OR REPLACE INTO fear_greed_index
             (timestamp, value, classification)
             VALUES (?, ?, ?)
-        """, (timestamp, value, classification))
+        """,
+            (timestamp, value, classification),
+        )
         conn.commit()
 
     def get_recent_klines(self, symbol: str, interval: str = "1m", hours: int = 1) -> list[dict]:
         """Get recent kline data from DB."""
         conn = self._get_conn()
         cutoff = int(datetime.utcnow().timestamp() * 1000) - hours * 3600 * 1000
-        rows = conn.execute("""
+        rows = conn.execute(
+            """
             SELECT open_time, open, high, low, close, volume, quote_volume, trades_count
             FROM klines
             WHERE symbol = ? AND interval = ? AND open_time > ?
             ORDER BY open_time DESC
-        """, (symbol, interval, cutoff)).fetchall()
+        """,
+            (symbol, interval, cutoff),
+        ).fetchall()
 
         result = []
         for row in rows:
-            result.append({
-                "open_time": row[0],
-                "open": row[1],
-                "high": row[2],
-                "low": row[3],
-                "close": row[4],
-                "volume": row[5],
-                "quote_volume": row[6],
-                "trades_count": row[7]
-            })
+            result.append(
+                {
+                    "open_time": row[0],
+                    "open": row[1],
+                    "high": row[2],
+                    "low": row[3],
+                    "close": row[4],
+                    "volume": row[5],
+                    "quote_volume": row[6],
+                    "trades_count": row[7],
+                }
+            )
         return result
 
     def get_liquidations_recent(self, symbol: str, minutes: int = 60) -> list[dict]:
         """Get recent liquidations from DB."""
         conn = self._get_conn()
         cutoff = int(datetime.utcnow().timestamp() * 1000) - minutes * 60 * 1000
-        rows = conn.execute("""
+        rows = conn.execute(
+            """
             SELECT symbol, side, price, quantity, value_usd, timestamp
             FROM liquidations
             WHERE symbol = ? AND timestamp > ?
             ORDER BY timestamp DESC
-        """, (symbol, cutoff)).fetchall()
+        """,
+            (symbol, cutoff),
+        ).fetchall()
 
         result = []
         for row in rows:
-            result.append({
-                "symbol": row[0],
-                "side": row[1],
-                "price": row[2],
-                "quantity": row[3],
-                "value_usd": row[4],
-                "timestamp": row[5]
-            })
+            result.append(
+                {
+                    "symbol": row[0],
+                    "side": row[1],
+                    "price": row[2],
+                    "quantity": row[3],
+                    "value_usd": row[4],
+                    "timestamp": row[5],
+                }
+            )
         return result
 
     def get_open_interest_history(self, symbol: str, hours: int = 1) -> list[dict]:
         """Get stored open interest records for a symbol (newest first)."""
         conn = self._get_conn()
         cutoff = int(datetime.utcnow().timestamp() * 1000) - hours * 3600 * 1000
-        rows = conn.execute("""
+        rows = conn.execute(
+            """
             SELECT symbol, open_interest, timestamp
             FROM open_interest
             WHERE symbol = ? AND timestamp > ?
             ORDER BY timestamp DESC
-        """, (symbol, cutoff)).fetchall()
+        """,
+            (symbol, cutoff),
+        ).fetchall()
 
         return [
             {
@@ -477,70 +525,79 @@ class DataAccumulator:
         """Get vital signs history from DB."""
         conn = self._get_conn()
         cutoff = int(datetime.utcnow().timestamp() * 1000) - hours * 3600 * 1000
-        rows = conn.execute("""
+        rows = conn.execute(
+            """
             SELECT timestamp, liquidity_score, volatility_score, stress_score,
                    leverage_score, fear_score, activity_score, composite_score,
                    overall_state
             FROM vital_signs_history
             WHERE timestamp > ?
             ORDER BY timestamp DESC
-        """, (cutoff,)).fetchall()
+        """,
+            (cutoff,),
+        ).fetchall()
 
         result = []
         for row in rows:
-            result.append({
-                "timestamp": row[0],
-                "liquidity_score": row[1],
-                "volatility_score": row[2],
-                "stress_score": row[3],
-                "leverage_score": row[4],
-                "fear_score": row[5],
-                "activity_score": row[6],
-                "composite_score": row[7],
-                "overall_state": row[8]
-            })
+            result.append(
+                {
+                    "timestamp": row[0],
+                    "liquidity_score": row[1],
+                    "volatility_score": row[2],
+                    "stress_score": row[3],
+                    "leverage_score": row[4],
+                    "fear_score": row[5],
+                    "activity_score": row[6],
+                    "composite_score": row[7],
+                    "overall_state": row[8],
+                }
+            )
         return result
 
     def get_state_history(self, hours: int = 1) -> list[dict]:
         """Get state history from DB."""
         conn = self._get_conn()
         cutoff = int(datetime.utcnow().timestamp() * 1000) - hours * 3600 * 1000
-        rows = conn.execute("""
+        rows = conn.execute(
+            """
             SELECT timestamp, previous_state, new_state, composite_score, time_in_state
             FROM state_history
             WHERE timestamp > ?
             ORDER BY timestamp DESC
-        """, (cutoff,)).fetchall()
+        """,
+            (cutoff,),
+        ).fetchall()
 
         result = []
         for row in rows:
-            result.append({
-                "timestamp": row[0],
-                "previous_state": row[1],
-                "new_state": row[2],
-                "composite_score": row[3],
-                "time_in_state": row[4]
-            })
+            result.append(
+                {
+                    "timestamp": row[0],
+                    "previous_state": row[1],
+                    "new_state": row[2],
+                    "composite_score": row[3],
+                    "time_in_state": row[4],
+                }
+            )
         return result
 
     def get_fear_greed_history(self, hours: int = 24) -> list[dict]:
         """Get fear & greed index history from DB."""
         conn = self._get_conn()
         cutoff = int(datetime.utcnow().timestamp() * 1000) - hours * 3600 * 1000
-        rows = conn.execute("""
+        rows = conn.execute(
+            """
             SELECT timestamp, value, classification
             FROM fear_greed_index
             WHERE timestamp > ?
             ORDER BY timestamp DESC
-        """, (cutoff,)).fetchall()
+        """,
+            (cutoff,),
+        ).fetchall()
 
         result = []
         for row in rows:
-            result.append({
-                "timestamp": row[0],
-                "value": row[1],
-                "classification": row[2]
-            })
+            result.append({"timestamp": row[0], "value": row[1], "classification": row[2]})
         return result
 
     def close(self):

@@ -6,8 +6,8 @@ from dpe.alerts.manager import _is_safe_webhook_url, _is_safe_webhook_url_resolv
 
 # Literal IP addresses and host names that must never be reached
 BLOCKED = [
-    "http://2130706433/",               # decimal notation of 127.0.0.1
-    "http://0x7f000001/",               # hexadecimal notation of 127.0.0.1
+    "http://2130706433/",  # decimal notation of 127.0.0.1
+    "http://0x7f000001/",  # hexadecimal notation of 127.0.0.1
     "http://127.0.0.1/",
     "http://127.0.0.1:8080/hook",
     "http://[::1]/",

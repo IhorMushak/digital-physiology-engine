@@ -1,4 +1,3 @@
-
 """Tests for FastAPI endpoints."""
 
 import pytest

@@ -1,4 +1,3 @@
-
 """Tests for AlertManager."""
 
 import pytest
@@ -15,7 +14,9 @@ from dpe.models import (
 
 
 def _make_vital(name: VitalSignName, score: float) -> VitalSign:
-    return VitalSign(name=name, score=score, label="Test", components={}, metadata={}, calculated_at=1000.0)
+    return VitalSign(
+        name=name, score=score, label="Test", components={}, metadata={}, calculated_at=1000.0
+    )
 
 
 def _make_snapshot(stress_score=50, others=50) -> VitalSignsSnapshot:
@@ -39,9 +40,17 @@ class TestAlertManagerCheck:
         assert any(a.state == OrganismState.ACUTE_SHOCK for a in alerts)
 
     def test_stress_vital_threshold_triggers(self):
-        mgr = AlertManager(rules=[
-            AlertRule(rule_id="rule_vital_stress_high", name="Stress High", state_triggers=[], vital_sign_thresholds={"stress": 80}, min_interval_seconds=0)
-        ])
+        mgr = AlertManager(
+            rules=[
+                AlertRule(
+                    rule_id="rule_vital_stress_high",
+                    name="Stress High",
+                    state_triggers=[],
+                    vital_sign_thresholds={"stress": 80},
+                    min_interval_seconds=0,
+                )
+            ]
+        )
         snap = _make_snapshot(stress_score=90)
         alerts = mgr.check(OrganismState.HEALTHY, 50.0, snap)
         assert len(alerts) == 1
@@ -63,10 +72,17 @@ class TestAlertManagerCheck:
         assert len(alerts) == 0
 
     def test_liquidity_dry_up_triggers(self):
-        mgr = AlertManager(rules=[
-            AlertRule(rule_id="rule_vital_liquidity_critical", name="Liquidity Dry-Up", state_triggers=[],
-                      vital_sign_thresholds={"liquidity": 80}, min_interval_seconds=0)
-        ])
+        mgr = AlertManager(
+            rules=[
+                AlertRule(
+                    rule_id="rule_vital_liquidity_critical",
+                    name="Liquidity Dry-Up",
+                    state_triggers=[],
+                    vital_sign_thresholds={"liquidity": 80},
+                    min_interval_seconds=0,
+                )
+            ]
+        )
         snap = _make_snapshot(others=20)
         snap.liquidity = _make_vital(VitalSignName.LIQUIDITY, 95)
         alerts = mgr.check(OrganismState.HEALTHY, 30.0, snap)
@@ -74,19 +90,33 @@ class TestAlertManagerCheck:
         assert alerts[0].rule_id == "rule_vital_liquidity_critical"
 
     def test_healthy_liquidity_does_not_trigger(self):
-        mgr = AlertManager(rules=[
-            AlertRule(rule_id="rule_vital_liquidity_critical", name="Liquidity Dry-Up", state_triggers=[],
-                      vital_sign_thresholds={"liquidity": 80}, min_interval_seconds=0)
-        ])
+        mgr = AlertManager(
+            rules=[
+                AlertRule(
+                    rule_id="rule_vital_liquidity_critical",
+                    name="Liquidity Dry-Up",
+                    state_triggers=[],
+                    vital_sign_thresholds={"liquidity": 80},
+                    min_interval_seconds=0,
+                )
+            ]
+        )
         snap = _make_snapshot(others=20)
         snap.liquidity = _make_vital(VitalSignName.LIQUIDITY, 15)
         alerts = mgr.check(OrganismState.HEALTHY, 20.0, snap)
         assert alerts == []
 
     def test_cooldown_prevents_duplicate(self):
-        mgr = AlertManager(rules=[
-            AlertRule(rule_id="test_cooldown", name="Test", state_triggers=[OrganismState.ACUTE_SHOCK], min_interval_seconds=300)
-        ])
+        mgr = AlertManager(
+            rules=[
+                AlertRule(
+                    rule_id="test_cooldown",
+                    name="Test",
+                    state_triggers=[OrganismState.ACUTE_SHOCK],
+                    min_interval_seconds=300,
+                )
+            ]
+        )
         snap = _make_snapshot(stress_score=90)
         first = mgr.check(OrganismState.ACUTE_SHOCK, 90.0, snap)
         assert len(first) == 1
@@ -96,9 +126,16 @@ class TestAlertManagerCheck:
     def test_cooldown_expires(self, monkeypatch):
         import time
 
-        mgr = AlertManager(rules=[
-            AlertRule(rule_id="cd_expire", name="Test", state_triggers=[OrganismState.ACUTE_SHOCK], min_interval_seconds=1)
-        ])
+        mgr = AlertManager(
+            rules=[
+                AlertRule(
+                    rule_id="cd_expire",
+                    name="Test",
+                    state_triggers=[OrganismState.ACUTE_SHOCK],
+                    min_interval_seconds=1,
+                )
+            ]
+        )
         snap = _make_snapshot(stress_score=90)
         first = mgr.check(OrganismState.ACUTE_SHOCK, 90.0, snap)
         assert len(first) == 1
@@ -109,9 +146,17 @@ class TestAlertManagerCheck:
         assert len(second) == 1
 
     def test_disabled_rule_no_alert(self):
-        mgr = AlertManager(rules=[
-            AlertRule(rule_id="disabled", name="Disabled", enabled=False, state_triggers=[OrganismState.ACUTE_SHOCK], min_interval_seconds=0)
-        ])
+        mgr = AlertManager(
+            rules=[
+                AlertRule(
+                    rule_id="disabled",
+                    name="Disabled",
+                    enabled=False,
+                    state_triggers=[OrganismState.ACUTE_SHOCK],
+                    min_interval_seconds=0,
+                )
+            ]
+        )
         snap = _make_snapshot(90)
         assert mgr.check(OrganismState.ACUTE_SHOCK, 90.0, snap) == []
 
@@ -122,19 +167,38 @@ class TestAlertManagerCheck:
         assert any(a.severity == AlertSeverity.CRITICAL for a in alerts)
 
     def test_history_stored(self):
-        mgr = AlertManager(rules=[
-            AlertRule(rule_id="hist_test", name="Hist", state_triggers=[OrganismState.STRESS], min_interval_seconds=0)
-        ])
+        mgr = AlertManager(
+            rules=[
+                AlertRule(
+                    rule_id="hist_test",
+                    name="Hist",
+                    state_triggers=[OrganismState.STRESS],
+                    min_interval_seconds=0,
+                )
+            ]
+        )
         snap = _make_snapshot(50)
         mgr.check(OrganismState.STRESS, 65.0, snap)
         assert len(mgr.history) == 1
         assert mgr.get_history(limit=10)[0].state == OrganismState.STRESS
 
     def test_get_history_filters(self):
-        mgr = AlertManager(rules=[
-            AlertRule(rule_id="r1", name="R1", state_triggers=[OrganismState.STRESS], min_interval_seconds=0),
-            AlertRule(rule_id="r2", name="R2", state_triggers=[OrganismState.ACUTE_SHOCK], min_interval_seconds=0),
-        ])
+        mgr = AlertManager(
+            rules=[
+                AlertRule(
+                    rule_id="r1",
+                    name="R1",
+                    state_triggers=[OrganismState.STRESS],
+                    min_interval_seconds=0,
+                ),
+                AlertRule(
+                    rule_id="r2",
+                    name="R2",
+                    state_triggers=[OrganismState.ACUTE_SHOCK],
+                    min_interval_seconds=0,
+                ),
+            ]
+        )
         snap = _make_snapshot(50)
         mgr.check(OrganismState.STRESS, 65.0, snap)
         mgr.check(OrganismState.ACUTE_SHOCK, 90.0, snap)
@@ -167,16 +231,30 @@ class TestDispatch:
 
     @pytest.mark.asyncio
     async def test_dispatch_with_mock_success(self, monkeypatch):
-        mgr = AlertManager(rules=[
-            AlertRule(rule_id="test", name="Test", enabled=True, state_triggers=[], vital_sign_thresholds={}, webhook_url="http://example.com/hook", min_interval_seconds=0)
-        ])
+        mgr = AlertManager(
+            rules=[
+                AlertRule(
+                    rule_id="test",
+                    name="Test",
+                    enabled=True,
+                    state_triggers=[],
+                    vital_sign_thresholds={},
+                    webhook_url="http://example.com/hook",
+                    min_interval_seconds=0,
+                )
+            ]
+        )
 
         class FakeResp:
             status_code = 200
 
         class FakeClient:
-            async def __aenter__(self): return self
-            async def __aexit__(self, *a): return None
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a):
+                return None
+
             async def post(self, url, json=None, timeout=None):
                 return FakeResp()
 
@@ -202,16 +280,29 @@ class TestDispatch:
 
     @pytest.mark.asyncio
     async def test_dispatch_with_mock_failure(self, monkeypatch):
-        mgr = AlertManager(rules=[
-            AlertRule(rule_id="fail", name="Fail", enabled=True, state_triggers=[], webhook_url="http://example.com/fail", min_interval_seconds=0)
-        ])
+        mgr = AlertManager(
+            rules=[
+                AlertRule(
+                    rule_id="fail",
+                    name="Fail",
+                    enabled=True,
+                    state_triggers=[],
+                    webhook_url="http://example.com/fail",
+                    min_interval_seconds=0,
+                )
+            ]
+        )
 
         class FailResp:
             status_code = 500
 
         class FakeClient:
-            async def __aenter__(self): return self
-            async def __aexit__(self, *a): return None
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a):
+                return None
+
             async def post(self, url, json=None, timeout=None):
                 return FailResp()
 
@@ -236,9 +327,16 @@ class TestDispatch:
         assert result.delivery_error is not None
 
     def test_clear_history(self):
-        mgr = AlertManager(rules=[
-            AlertRule(rule_id="c", name="C", state_triggers=[OrganismState.STRESS], min_interval_seconds=0)
-        ])
+        mgr = AlertManager(
+            rules=[
+                AlertRule(
+                    rule_id="c",
+                    name="C",
+                    state_triggers=[OrganismState.STRESS],
+                    min_interval_seconds=0,
+                )
+            ]
+        )
         snap = _make_snapshot(50)
         mgr.check(OrganismState.STRESS, 65.0, snap)
         assert len(mgr.history) == 1

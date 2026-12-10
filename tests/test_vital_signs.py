@@ -1,4 +1,3 @@
-
 """Tests for vital signs calculators."""
 
 import time
@@ -95,7 +94,9 @@ class TestVolatility:
     def test_fallback_insufficient_data(self):
         from dpe.vital_signs.volatility import calculate_volatility_vital_sign
 
-        result = calculate_volatility_vital_sign(klines_1m=[[0, "100", "101", "99", "100", "10", "1000", "0", 10, 1]] * 5)
+        result = calculate_volatility_vital_sign(
+            klines_1m=[[0, "100", "101", "99", "100", "10", "1000", "0", 10, 1]] * 5
+        )
         # Only 5 klines, less than 20
         assert result.score == 50
 
@@ -136,7 +137,9 @@ class TestStress:
         from dpe.vital_signs.stress import calculate_stress_vital_sign
 
         acc = DataAccumulator(db_path=str(tmp_path / "test.db"))
-        result = calculate_stress_vital_sign(accumulator=acc, recent_liquidations=[], recent_open_interest=None)
+        result = calculate_stress_vital_sign(
+            accumulator=acc, recent_liquidations=[], recent_open_interest=None
+        )
         assert result.name == VitalSignName.STRESS
         assert 0 <= result.score <= 100
         assert result.label in ("Healthy", "Tension", "Stress", "Acute Shock")
@@ -177,7 +180,9 @@ class TestFear:
     def test_with_value_extreme_fear(self):
         from dpe.vital_signs.fear import calculate_fear_vital_sign
 
-        result = calculate_fear_vital_sign(fear_greed_index={"value": 10, "classification": "Extreme Fear"})
+        result = calculate_fear_vital_sign(
+            fear_greed_index={"value": 10, "classification": "Extreme Fear"}
+        )
         assert result.name == VitalSignName.FEAR
         # Fear is stress oriented: Fear & Greed 10 (Extreme Fear) => score 90
         assert result.score == 90
@@ -186,7 +191,9 @@ class TestFear:
     def test_neutral(self):
         from dpe.vital_signs.fear import calculate_fear_vital_sign
 
-        result = calculate_fear_vital_sign(fear_greed_index={"value": 50, "classification": "Neutral"})
+        result = calculate_fear_vital_sign(
+            fear_greed_index={"value": 50, "classification": "Neutral"}
+        )
         assert result.score == 50
         assert isinstance(result.label, str)
         assert result.name == VitalSignName.FEAR
@@ -194,7 +201,9 @@ class TestFear:
     def test_extreme_greed(self):
         from dpe.vital_signs.fear import calculate_fear_vital_sign
 
-        result = calculate_fear_vital_sign(fear_greed_index={"value": 90, "classification": "Extreme Greed"})
+        result = calculate_fear_vital_sign(
+            fear_greed_index={"value": 90, "classification": "Extreme Greed"}
+        )
         # Fear & Greed 90 (Extreme Greed) => low stress score
         assert result.score == 10
         assert result.label in ("Greed", "Extreme Greed")
@@ -251,8 +260,18 @@ class TestActivity:
 
         # Binance REST list format: index 7 is quoteAssetVolume, index 8 trades
         kline = [
-            0, "100", "101", "99", "100", "10",
-            59_999, "5000000", 1200, "0", "0", "0",
+            0,
+            "100",
+            "101",
+            "99",
+            "100",
+            "10",
+            59_999,
+            "5000000",
+            1200,
+            "0",
+            "0",
+            "0",
         ]
         result = calculate_activity_vital_sign(recent_trades=[], recent_klines=[kline])
         assert result.score >= 0
@@ -265,11 +284,18 @@ class TestActivity:
 
         klines = [
             [
-                1_700_000_000_000 + i * 60_000, "100", "101", "99", "100", "10",
+                1_700_000_000_000 + i * 60_000,
+                "100",
+                "101",
+                "99",
+                "100",
+                "10",
                 1_700_000_000_000 + i * 60_000 + 59_999,  # close time (huge)
                 "1000000",  # quoteAssetVolume
-                1000,       # trades
-                "0", "0", "0",
+                1000,  # trades
+                "0",
+                "0",
+                "0",
             ]
             for i in range(20)
         ]
@@ -283,16 +309,36 @@ class TestActivity:
 
         base = [
             [
-                1_700_000_000_000 + i * 60_000, "100", "101", "99", "100", "10",
-                1_700_000_000_000 + i * 60_000 + 59_999, "1000000", 1000, "0", "0", "0",
+                1_700_000_000_000 + i * 60_000,
+                "100",
+                "101",
+                "99",
+                "100",
+                "10",
+                1_700_000_000_000 + i * 60_000 + 59_999,
+                "1000000",
+                1000,
+                "0",
+                "0",
+                "0",
             ]
             for i in range(15)
         ]
         # The last 5 candles are 4x busier than the baseline.
         hot = [
             [
-                1_700_000_000_000 + (15 + i) * 60_000, "100", "101", "99", "100", "10",
-                1_700_000_000_000 + (15 + i) * 60_000 + 59_999, "4000000", 4000, "0", "0", "0",
+                1_700_000_000_000 + (15 + i) * 60_000,
+                "100",
+                "101",
+                "99",
+                "100",
+                "10",
+                1_700_000_000_000 + (15 + i) * 60_000 + 59_999,
+                "4000000",
+                4000,
+                "0",
+                "0",
+                "0",
             ]
             for i in range(5)
         ]
@@ -307,8 +353,18 @@ class TestActivity:
         from dpe.vital_signs.activity import calculate_activity_vital_sign
 
         kline = [
-            1_700_000_000_000, "100", "101", "99", "100", "10",
-            1_700_000_000_000 + 59_999, "1000000", 1000, "0", "0", "0",
+            1_700_000_000_000,
+            "100",
+            "101",
+            "99",
+            "100",
+            "10",
+            1_700_000_000_000 + 59_999,
+            "1000000",
+            1000,
+            "0",
+            "0",
+            "0",
         ]
         # 24h ticker: 1.44e9 quote volume and 1.44e6 trades -> 1M / 1000 per minute
         result = calculate_activity_vital_sign(
@@ -326,8 +382,18 @@ class TestActivity:
         from dpe.vital_signs.activity import calculate_activity_vital_sign
 
         kline = [
-            1_700_000_000_000, "100", "101", "99", "100", "10",
-            1_700_000_000_000 + 59_999, "1000000", 1000, "0", "0", "0",
+            1_700_000_000_000,
+            "100",
+            "101",
+            "99",
+            "100",
+            "10",
+            1_700_000_000_000 + 59_999,
+            "1000000",
+            1000,
+            "0",
+            "0",
+            "0",
         ]
         result = calculate_activity_vital_sign(recent_trades=[], recent_klines=[kline])
         assert result.metadata["volume_ratio"] is None

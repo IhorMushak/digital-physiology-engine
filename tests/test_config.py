@@ -1,4 +1,3 @@
-
 """Tests for configuration."""
 
 import pytest
@@ -33,16 +32,25 @@ class TestCompositeWeights:
         assert abs(total - 1.0) < 0.01
 
     def test_custom_valid(self):
-        w = CompositeWeights(liquidity=0.2, volatility=0.15, stress=0.25, leverage=0.15, fear=0.15, activity=0.10)
-        assert abs(sum([w.liquidity, w.volatility, w.stress, w.leverage, w.fear, w.activity]) - 1.0) < 0.01
+        w = CompositeWeights(
+            liquidity=0.2, volatility=0.15, stress=0.25, leverage=0.15, fear=0.15, activity=0.10
+        )
+        assert (
+            abs(sum([w.liquidity, w.volatility, w.stress, w.leverage, w.fear, w.activity]) - 1.0)
+            < 0.01
+        )
 
     def test_invalid_sum_raises(self):
         with pytest.raises(ValidationError):
-            CompositeWeights(liquidity=0.5, volatility=0.5, stress=0.5, leverage=0.0, fear=0.0, activity=0.0)
+            CompositeWeights(
+                liquidity=0.5, volatility=0.5, stress=0.5, leverage=0.0, fear=0.0, activity=0.0
+            )
 
     def test_weights_sum_validation_message(self):
         with pytest.raises(ValidationError, match="must sum to 1.0"):
-            CompositeWeights(liquidity=0.9, volatility=0.0, stress=0.0, leverage=0.0, fear=0.0, activity=0.0)
+            CompositeWeights(
+                liquidity=0.9, volatility=0.0, stress=0.0, leverage=0.0, fear=0.0, activity=0.0
+            )
 
 
 class TestVitalSignsConfig:

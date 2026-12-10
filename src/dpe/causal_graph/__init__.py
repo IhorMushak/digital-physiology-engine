@@ -21,14 +21,14 @@ __all__ = ["CausalEdge", "CausalGraphSnapshot", "calculate_causal_edges"]
 # relation between two subsystems is positive when both deteriorate together.
 # (source, target, prior_correlation, prior_lag_seconds)
 _DEFAULT_EDGES = [
-    ("liquidity", "volatility", 0.4, 30),   # Drying liquidity → higher volatility
-    ("volatility", "liquidity", 0.5, 60),    # High volatility → liquidity withdrawal
-    ("leverage", "stress", 0.7, 120),        # High leverage → stress conditions
-    ("stress", "leverage", -0.3, 180),       # Stress → deleveraging
-    ("fear", "activity", 0.6, 30),           # Fear → panic trading (more activity)
-    ("activity", "fear", -0.5, 120),         # High activity → changing sentiment
-    ("liquidity", "stress", 0.8, 60),        # Drying liquidity → stress
-    ("stress", "liquidity", 0.4, 120),       # Stress → liquidity evaporation
+    ("liquidity", "volatility", 0.4, 30),  # Drying liquidity → higher volatility
+    ("volatility", "liquidity", 0.5, 60),  # High volatility → liquidity withdrawal
+    ("leverage", "stress", 0.7, 120),  # High leverage → stress conditions
+    ("stress", "leverage", -0.3, 180),  # Stress → deleveraging
+    ("fear", "activity", 0.6, 30),  # Fear → panic trading (more activity)
+    ("activity", "fear", -0.5, 120),  # High activity → changing sentiment
+    ("liquidity", "stress", 0.8, 60),  # Drying liquidity → stress
+    ("stress", "liquidity", 0.4, 120),  # Stress → liquidity evaporation
 ]
 
 # Minimum number of aligned samples required to report an edge: with fewer
@@ -52,16 +52,14 @@ def _pearson(xs: list[float], ys: list[float]) -> float | None:
     var_y = sum((y - mean_y) ** 2 for y in ys)
     if var_x <= 0 or var_y <= 0:
         return None
-    rho = cov / ((var_x ** 0.5) * (var_y ** 0.5))
+    rho = cov / ((var_x**0.5) * (var_y**0.5))
     # Guard against floating point overshoot (1.0000000000000002).
     return max(-1.0, min(1.0, rho))
 
 
 def _median_interval(timestamps: list[float]) -> float:
     """Median distance between two samples, in seconds."""
-    diffs = sorted(
-        (b - a) / 1000.0 for a, b in pairwise(timestamps) if b > a
-    )
+    diffs = sorted((b - a) / 1000.0 for a, b in pairwise(timestamps) if b > a)
     if not diffs:
         return 0.0
     mid = len(diffs) // 2
@@ -163,11 +161,7 @@ def calculate_causal_edges(
 
         best_abs = max(abs(rho) for _lag, rho in correlations)
         # Lags that reach the maximum correlation (within float noise).
-        candidates = [
-            (lag, rho)
-            for lag, rho in correlations
-            if abs(rho) >= best_abs - 1e-6
-        ]
+        candidates = [(lag, rho) for lag, rho in correlations if abs(rho) >= best_abs - 1e-6]
         # Among them prefer the sign expected from the prior and the shortest
         # lag: the shortest explanation for the same correlation.
         candidates.sort(

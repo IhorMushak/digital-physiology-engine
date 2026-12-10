@@ -27,7 +27,13 @@ def _parse_funding_rate(funding_rate) -> float | None:
     try:
         if isinstance(funding_rate, dict):
             # dict with fundingRate or funding_rate or lastFundingRate
-            for k in ("fundingRate", "funding_rate", "lastFundingRate", "fundingRateValue", "value"):
+            for k in (
+                "fundingRate",
+                "funding_rate",
+                "lastFundingRate",
+                "fundingRateValue",
+                "value",
+            ):
                 if k in funding_rate:
                     return float(funding_rate[k])
             return None

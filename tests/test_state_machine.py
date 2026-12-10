@@ -1,4 +1,3 @@
-
 """Tests for StateClassifier."""
 
 import pytest
@@ -9,7 +8,9 @@ from dpe.state_machine.classifier import StateClassifier
 
 
 def _vs(name: VitalSignName, score: float) -> VitalSign:
-    return VitalSign(name=name, score=score, label="Test", components={}, metadata={}, calculated_at=1000.0)
+    return VitalSign(
+        name=name, score=score, label="Test", components={}, metadata={}, calculated_at=1000.0
+    )
 
 
 def _all_vs(score: float) -> tuple:
@@ -38,7 +39,16 @@ class TestComposite:
         c = StateClassifier()
         # liquidity 100, others 0 => composite 0.2*100=20
         li = _vs(VitalSignName.LIQUIDITY, 100)
-        rest = [_vs(n, 0) for n in [VitalSignName.VOLATILITY, VitalSignName.STRESS, VitalSignName.LEVERAGE, VitalSignName.FEAR, VitalSignName.ACTIVITY]]
+        rest = [
+            _vs(n, 0)
+            for n in [
+                VitalSignName.VOLATILITY,
+                VitalSignName.STRESS,
+                VitalSignName.LEVERAGE,
+                VitalSignName.FEAR,
+                VitalSignName.ACTIVITY,
+            ]
+        ]
         vo, st, le, fe, ac = rest
         comp = c.calculate_composite_score(li, vo, st, le, fe, ac)
         assert comp == pytest.approx(20.0)
@@ -54,12 +64,34 @@ class TestComposite:
         c = StateClassifier()
         li, vo, st, le, fe, ac = _all_vs(50)
         with pytest.raises(ValueError, match="must sum to 1.0"):
-            c.calculate_composite_score(li, vo, st, le, fe, ac, weights={"liquidity": 1.0, "volatility": 1.0, "stress": 0, "leverage": 0, "fear": 0, "activity": 0})
+            c.calculate_composite_score(
+                li,
+                vo,
+                st,
+                le,
+                fe,
+                ac,
+                weights={
+                    "liquidity": 1.0,
+                    "volatility": 1.0,
+                    "stress": 0,
+                    "leverage": 0,
+                    "fear": 0,
+                    "activity": 0,
+                },
+            )
 
     def test_custom_weights_valid(self):
         c = StateClassifier()
         li, vo, st, le, fe, ac = _all_vs(50)
-        w = {"liquidity": 0.2, "volatility": 0.15, "stress": 0.25, "leverage": 0.15, "fear": 0.15, "activity": 0.10}
+        w = {
+            "liquidity": 0.2,
+            "volatility": 0.15,
+            "stress": 0.25,
+            "leverage": 0.15,
+            "fear": 0.15,
+            "activity": 0.10,
+        }
         assert c.calculate_composite_score(li, vo, st, le, fe, ac, weights=w) == 50.0
 
 
@@ -215,4 +247,3 @@ class TestDwellTime:
         assert state == OrganismState.HEALTHY
         assert info["pending_state"] is None
         assert info["pending_count"] == 0
-

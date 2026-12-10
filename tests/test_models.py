@@ -1,4 +1,3 @@
-
 """Tests for Pydantic models validation."""
 
 import pytest
@@ -153,7 +152,10 @@ class TestOrderBookSnapshot:
     def test_best_bid_ask(self):
         snap = OrderBookSnapshot(
             symbol="btcusdt",
-            bids=[OrderBookLevel(price=100.0, quantity=1.0), OrderBookLevel(price=99.0, quantity=2.0)],
+            bids=[
+                OrderBookLevel(price=100.0, quantity=1.0),
+                OrderBookLevel(price=99.0, quantity=2.0),
+            ],
             asks=[OrderBookLevel(price=101.0, quantity=1.0)],
             timestamp=1000,
         )
@@ -171,7 +173,7 @@ class TestOrderBookSnapshot:
 
     def test_frozen(self):
         snap = OrderBookSnapshot(symbol="btcusdt", bids=[], asks=[], timestamp=1000)
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             snap.symbol = "ethusdt"  # type: ignore[misc]
 
 

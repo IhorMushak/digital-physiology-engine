@@ -16,7 +16,14 @@ from urllib.parse import urlparse
 import httpx
 
 from dpe.config import settings
-from dpe.models import AlertEvent, AlertRule, AlertSeverity, OrganismState, VitalSign, VitalSignsSnapshot
+from dpe.models import (
+    AlertEvent,
+    AlertRule,
+    AlertSeverity,
+    OrganismState,
+    VitalSign,
+    VitalSignsSnapshot,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +115,9 @@ async def _is_safe_webhook_url_resolved(url: str) -> bool:
         if _host_to_ip(host) is not None:
             return True  # already validated as a literal IP
         infos = await asyncio.to_thread(
-            socket.getaddrinfo, host, parsed.port or (443 if parsed.scheme == "https" else 80),
+            socket.getaddrinfo,
+            host,
+            parsed.port or (443 if parsed.scheme == "https" else 80),
             type=socket.SOCK_STREAM,
         )
         if not infos:
@@ -210,10 +219,21 @@ def _default_rules() -> list[AlertRule]:
 def _recommendation(state: OrganismState) -> str:
     """Map organism state to actionable recommendation (same as narrative)."""
     return {
-        OrganismState.HEALTHY: "Continue monitoring for any significant changes in vital signs. Normal operation.",
-        OrganismState.TENSION: "Monitor closely for escalation to Stress. Consider reducing exposure / leverage. Reduce leverage.",
-        OrganismState.STRESS: "Expect heightened volatility. Consider protective stops. Avoid aggressive new positions.",
-        OrganismState.ACUTE_SHOCK: "Emergency mode: reduce exposure immediately. Expect high volatility and potential order book freezes. Do not attempt new positions.",
+        OrganismState.HEALTHY: (
+            "Continue monitoring for any significant changes in vital signs. Normal operation."
+        ),
+        OrganismState.TENSION: (
+            "Monitor closely for escalation to Stress. Consider reducing exposure / "
+            "leverage. Reduce leverage."
+        ),
+        OrganismState.STRESS: (
+            "Expect heightened volatility. Consider protective stops. "
+            "Avoid aggressive new positions."
+        ),
+        OrganismState.ACUTE_SHOCK: (
+            "Emergency mode: reduce exposure immediately. Expect high volatility and "
+            "potential order book freezes. Do not attempt new positions."
+        ),
     }.get(state, "Continue monitoring.")
 
 
@@ -279,14 +299,17 @@ class AlertManager:
         emoji = _emoji_map.get(state, "⚠️")
         if risk_drivers:
             # build drivers for title as "k int(score) (label)" like "volatility 15 (Low)"
-            title_drivers = ", ".join([f"{k} {int(vs.score)} ({vs.label})" for k, vs, _ in risk_drivers[:3]])
+            title_drivers = ", ".join(
+                [f"{k} {int(vs.score)} ({vs.label})" for k, vs, _ in risk_drivers[:3]]
+            )
         else:
             # fallback to composite or high vitals >50
-            alt = [f"{k} {int(v)} ({vital_by_name[k].label})" for k, v in vital_str_dict.items() if v > 60]
-            if alt:
-                title_drivers = ", ".join(alt[:3])
-            else:
-                title_drivers = f"composite {composite:.0f}"
+            alt = [
+                f"{k} {int(v)} ({vital_by_name[k].label})"
+                for k, v in vital_str_dict.items()
+                if v > 60
+            ]
+            title_drivers = ", ".join(alt[:3]) if alt else f"composite {composite:.0f}"
 
         triggered: list[AlertEvent] = []
 
@@ -327,38 +350,59 @@ class AlertManager:
                 continue
 
             # Determine severity — more granular
-            if rule.rule_id == "rule_state_SHOCK" or state == OrganismState.ACUTE_SHOCK or rule.rule_id == "rule_vital_liquidity_critical":
+            if (
+                rule.rule_id == "rule_state_SHOCK"
+                or state == OrganismState.ACUTE_SHOCK
+                or rule.rule_id == "rule_vital_liquidity_critical"
+            ):
                 severity = AlertSeverity.CRITICAL
             elif vital_str_dict.get("liquidity", 0) > 80:
                 # dry liquidity anywhere is critical
                 severity = AlertSeverity.CRITICAL
-            elif state == OrganismState.STRESS or state == OrganismState.TENSION or rule.rule_id in ("rule_vital_stress_high", "rule_vital_volatility_high", "rule_vital_fear_high") or any(v > 80 for v in vital_str_dict.values()):
+            elif (
+                state == OrganismState.STRESS
+                or state == OrganismState.TENSION
+                or rule.rule_id
+                in (
+                    "rule_vital_stress_high",
+                    "rule_vital_volatility_high",
+                    "rule_vital_fear_high",
+                )
+                or any(v > 80 for v in vital_str_dict.values())
+            ):
                 severity = AlertSeverity.WARNING
             else:
                 severity = AlertSeverity.INFO
 
-            # Rich title: emoji state — drivers or composite — also keep rule name hint if vital rule
-            # Keep API compatible but informative: title must contain state and drivers
+            # Rich title: emoji state — drivers or composite — also keep rule name hint if
+            # vital rule. Keep API compatible but informative: title must contain state
+            # and drivers.
             if rule.vital_sign_thresholds and not risk_drivers:
                 # vital rule but no elevated drivers -> show threshold breach in title
                 title = f"{emoji} {state.value} — {title_drivers} — {rule.name}"
             else:
                 title = f"{emoji} {state.value} — {title_drivers}"
             # Ensure rule name not lost completely for vital-only alerts where state HEALTHY
-            if state == OrganismState.HEALTHY and rule.vital_sign_thresholds:
+            if (
+                state == OrganismState.HEALTHY
+                and rule.vital_sign_thresholds
+                and "composite" in title_drivers
+            ):
                 # prepend rule context if title would otherwise be just composite
-                if "composite" in title_drivers:
-                    title = f"{emoji} {state.value} — {rule.name}: {title_drivers}"
-
+                title = f"{emoji} {state.value} — {rule.name}: {title_drivers}"
             # Build rich multi-line message
             lines: list[str] = []
             # 1. State transition line
             prev_state_str = self._history[-1].state.value if self._history else "unknown"
             if prev_state_str != state.value and prev_state_str != "unknown":
-                lines.append(f"Organism transitioned to {state.value} (composite {composite:.1f}) from {prev_state_str}")
+                lines.append(
+                    f"Organism transitioned to {state.value} (composite {composite:.1f}) "
+                    f"from {prev_state_str}"
+                )
             else:
                 lines.append(f"Organism transitioned to {state.value} (composite {composite:.1f})")
-            # try to add time_in_state hint if available via vital_signs timestamp? not available, skip
+            # try to add time_in_state hint if available via vital_signs timestamp?
+            # not available, skip
             # 2. Trigger line
             trigger_detail = ", ".join(fire_reasons) if fire_reasons else rule.rule_id
             lines.append(f"Triggered by: {trigger_detail} — rule '{rule.name}' ({rule.rule_id})")
@@ -383,32 +427,46 @@ class AlertManager:
                         if parts:
                             comp_detail = " — " + ", ".join(parts)
                     elif k == "volatility":
-                        rv = comps.get("realized_vol_pct", comps.get("realized", meta.get("realized_vol_pct")))
+                        rv = comps.get(
+                            "realized_vol_pct", comps.get("realized", meta.get("realized_vol_pct"))
+                        )
                         if rv is not None:
                             try:
                                 comp_detail = f" — realized {float(rv):.2f}%/min"
                             except Exception:
                                 comp_detail = f" — realized {rv}"
                     elif k == "stress":
-                        lv = comps.get("liquidation_velocity", comps.get("liq_velocity", meta.get("liquidation_velocity")))
+                        lv = comps.get(
+                            "liquidation_velocity",
+                            comps.get("liq_velocity", meta.get("liquidation_velocity")),
+                        )
                         if lv is not None:
                             comp_detail = f" — liq velocity {lv}"
                     elif k == "fear":
-                        fg = comps.get("fear_greed_value", comps.get("value", comps.get("fear_greed", meta.get("fear_greed_value"))))
+                        fg = comps.get(
+                            "fear_greed_value",
+                            comps.get(
+                                "value", comps.get("fear_greed", meta.get("fear_greed_value"))
+                            ),
+                        )
                         if fg is not None:
                             try:
                                 comp_detail = f" — F&G={int(float(fg))}"
                             except Exception:
                                 comp_detail = f" — F&G={fg}"
                     elif k == "leverage":
-                        fr = comps.get("funding_rate", meta.get("funding_rate", comps.get("funding")))
+                        fr = comps.get(
+                            "funding_rate", meta.get("funding_rate", comps.get("funding"))
+                        )
                         if fr is not None:
                             try:
                                 comp_detail = f" — funding {float(fr):.4%}"
                             except Exception:
                                 comp_detail = f" — funding {fr}"
                     elif k == "activity":
-                        vol = comps.get("quote_volume", comps.get("volume", meta.get("quote_volume")))
+                        vol = comps.get(
+                            "quote_volume", comps.get("volume", meta.get("quote_volume"))
+                        )
                         if vol is not None:
                             try:
                                 comp_detail = f" — vol {float(vol):.0f}"
@@ -417,7 +475,12 @@ class AlertManager:
                     lines.append(f"  • {k} {int(vs.score)} ({vs.label}){comp_detail}")
             else:
                 # no drivers elevated, list all vitals briefly
-                all_vitals_str = ", ".join([f"{kk} {int(vital_by_name[kk].score)} ({vital_by_name[kk].label})" for kk in vital_str_dict])
+                all_vitals_str = ", ".join(
+                    [
+                        f"{kk} {int(vital_by_name[kk].score)} ({vital_by_name[kk].label})"
+                        for kk in vital_str_dict
+                    ]
+                )
                 lines.append(f"Vitals: {all_vitals_str}")
             # 4. Recommendation
             lines.append(f"Recommendation: {_recommendation(state)}")
@@ -437,7 +500,9 @@ class AlertManager:
             except Exception:
                 pass
             try:
-                fr = vital_by_name["leverage"].components.get("funding_rate") or vital_by_name["leverage"].metadata.get("funding_rate")
+                fr = vital_by_name["leverage"].components.get("funding_rate") or vital_by_name[
+                    "leverage"
+                ].metadata.get("funding_rate")
                 if fr is not None:
                     crit_parts.append(f"funding {float(fr):.5f}")
             except Exception:
@@ -450,8 +515,12 @@ class AlertManager:
                 pass
             if crit_parts:
                 lines.append("Critical values: " + ", ".join(crit_parts))
-            # 6. Footer with raw thresholds/vitals for backward compatibility (ensures 'Rule' search still works if needed)
-            lines.append(f"Rule {rule.rule_id} thresholds={rule.vital_sign_thresholds} vitals={vital_str_dict}")
+            # 6. Footer with raw thresholds/vitals for backward compatibility (ensures
+            # 'Rule' search still works if needed)
+            lines.append(
+                f"Rule {rule.rule_id} thresholds={rule.vital_sign_thresholds} "
+                f"vitals={vital_str_dict}"
+            )
             message = "\n".join(lines)
 
             event = AlertEvent(
@@ -520,7 +589,9 @@ class AlertManager:
                 for url in generic_urls:
                     if not await _is_safe_webhook_url_resolved(url):
                         last_error = "blocked unsafe url"
-                        logger.warning("blocked unsafe webhook url %s for alert %s", url, alert.alert_id)
+                        logger.warning(
+                            "blocked unsafe webhook url %s for alert %s", url, alert.alert_id
+                        )
                         continue
                     try:
                         resp = await client.post(url, json=alert.model_dump(mode="json"), timeout=5)
@@ -536,7 +607,9 @@ class AlertManager:
                 for url in discord_urls:
                     if not await _is_safe_webhook_url_resolved(url):
                         last_error = "blocked unsafe url"
-                        logger.warning("blocked unsafe discord url %s for alert %s", url, alert.alert_id)
+                        logger.warning(
+                            "blocked unsafe discord url %s for alert %s", url, alert.alert_id
+                        )
                         continue
                     try:
                         payload = {

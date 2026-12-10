@@ -154,9 +154,7 @@ def calculate_activity_vital_sign(
             else None
         )
         trade_ratio = (
-            trades_rate / baseline_trades_rate
-            if trades_rate > 0 and baseline_trades_rate
-            else None
+            trades_rate / baseline_trades_rate if trades_rate > 0 and baseline_trades_rate else None
         )
         volume_score = _ratio_to_score(volume_ratio)
         trade_score = _ratio_to_score(trade_ratio)

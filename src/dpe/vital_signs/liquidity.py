@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 # ── 🔴 LIQUIDITY ──────────────────────────────────────────────────────────────
 
+
 def calculate_liquidity_vital_sign(
     order_book_snapshot,
     recent_trades: list,
@@ -58,10 +59,7 @@ def calculate_liquidity_vital_sign(
 
         # Spread as fraction of mid price
         mid_price = (best_bid + best_ask) / 2
-        if mid_price == 0:
-            spread_pct = 0.0
-        else:
-            spread_pct = (best_ask - best_bid) / mid_price
+        spread_pct = 0.0 if mid_price == 0 else (best_ask - best_bid) / mid_price
 
         # spread_score penalizes wide spread: 0.2% (0.002) *5000 =10, 2% (0.02)*5000=100
         spread_score = min(100, spread_pct * 5000)

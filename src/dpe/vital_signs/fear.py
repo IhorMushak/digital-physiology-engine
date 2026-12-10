@@ -57,10 +57,7 @@ def calculate_fear_vital_sign(
             # Fetch from external source
             if external_poller:
                 fg_data = external_poller.get_fear_greed_index()
-                if fg_data and "value" in fg_data:
-                    fg_value = fg_data["value"]
-                else:
-                    fg_value = 50  # default neutral
+                fg_value = fg_data["value"] if fg_data and "value" in fg_data else 50
             else:
                 fg_value = 50  # default neutral
 

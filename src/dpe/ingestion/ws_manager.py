@@ -134,11 +134,9 @@ class BinanceWebSocketManager:
             logger.error("Public WS not connected")
             return
 
-        await self._public_connection.send(json.dumps({
-            "method": "SUBSCRIBE",
-            "params": list(streams),
-            "id": id(self)
-        }))
+        await self._public_connection.send(
+            json.dumps({"method": "SUBSCRIBE", "params": list(streams), "id": id(self)})
+        )
         self._public_streams.extend(streams)
         logger.info(f"Subscribed to public streams: {streams}")
 
@@ -148,11 +146,9 @@ class BinanceWebSocketManager:
             logger.error("Market WS not connected")
             return
 
-        await self._market_connection.send(json.dumps({
-            "method": "SUBSCRIBE",
-            "params": list(streams),
-            "id": id(self)
-        }))
+        await self._market_connection.send(
+            json.dumps({"method": "SUBSCRIBE", "params": list(streams), "id": id(self)})
+        )
         self._market_streams.extend(streams)
         logger.info(f"Subscribed to market streams: {streams}")
 
@@ -178,7 +174,7 @@ class BinanceRESTPoller:
         try:
             resp = await self.client.get(
                 f"{self.rest_url}/fapi/v1/klines",
-                params={"symbol": symbol, "interval": interval, "limit": limit}
+                params={"symbol": symbol, "interval": interval, "limit": limit},
             )
             resp.raise_for_status()
             return resp.json()
@@ -194,8 +190,7 @@ class BinanceRESTPoller:
         """
         try:
             resp = await self.client.get(
-                f"{self.rest_url}/fapi/v1/fundingRate",
-                params={"symbol": symbol, "limit": 1}
+                f"{self.rest_url}/fapi/v1/fundingRate", params={"symbol": symbol, "limit": 1}
             )
             resp.raise_for_status()
             data = resp.json()
@@ -209,7 +204,7 @@ class BinanceRESTPoller:
                 "symbol": data.get("symbol", symbol),
                 "funding_rate": float(data["fundingRate"]),
                 "funding_time": int(data["fundingTime"]),
-                "mark_price": float(data.get("markPrice", 0))
+                "mark_price": float(data.get("markPrice", 0)),
             }
         except (httpx.HTTPError, KeyError, ValueError, TypeError) as e:
             logger.error(f"Error fetching funding rate for {symbol}: {e}")
@@ -219,15 +214,14 @@ class BinanceRESTPoller:
         """Get current open interest from Binance REST."""
         try:
             resp = await self.client.get(
-                f"{self.rest_url}/fapi/v1/openInterest",
-                params={"symbol": symbol}
+                f"{self.rest_url}/fapi/v1/openInterest", params={"symbol": symbol}
             )
             resp.raise_for_status()
             data = resp.json()
             return {
                 "symbol": data.get("symbol", symbol),
                 "open_interest": float(data["openInterest"]),
-                "timestamp": int(data.get("time", data.get("timestamp", 0)))
+                "timestamp": int(data.get("time", data.get("timestamp", 0))),
             }
         except (httpx.HTTPError, KeyError, ValueError, TypeError) as e:
             logger.error(f"Error fetching open interest for {symbol}: {e}")
@@ -238,7 +232,7 @@ class BinanceRESTPoller:
         try:
             resp = await self.client.get(
                 f"{self.rest_url}/futures/data/topLongShortPositionRatio",
-                params={"symbol": symbol, "period": "5m", "limit": 1}
+                params={"symbol": symbol, "period": "5m", "limit": 1},
             )
             resp.raise_for_status()
             data = resp.json()
@@ -253,7 +247,7 @@ class BinanceRESTPoller:
                 "long_account": float(data["longAccount"]),
                 "short_account": float(data["shortAccount"]),
                 "long_short_ratio": float(data["longShortRatio"]),
-                "timestamp": int(data["timestamp"])
+                "timestamp": int(data["timestamp"]),
             }
         except (httpx.HTTPError, KeyError, ValueError, TypeError) as e:
             logger.error(f"Error fetching L/S ratio for {symbol}: {e}")
@@ -264,7 +258,7 @@ class BinanceRESTPoller:
         try:
             resp = await self.client.get(
                 f"{self.rest_url}/futures/data/takerlongshortRatio",
-                params={"symbol": symbol, "period": "5m", "limit": 1}
+                params={"symbol": symbol, "period": "5m", "limit": 1},
             )
             resp.raise_for_status()
             data = resp.json()
@@ -279,7 +273,7 @@ class BinanceRESTPoller:
                 "buy_vol": float(data["buyVol"]),
                 "sell_vol": float(data["sellVol"]),
                 "buy_sell_ratio": float(data["buySellRatio"]),
-                "timestamp": int(data["timestamp"])
+                "timestamp": int(data["timestamp"]),
             }
         except (httpx.HTTPError, KeyError, ValueError, TypeError) as e:
             logger.error(f"Error fetching taker ratio for {symbol}: {e}")
@@ -295,8 +289,7 @@ class BinanceRESTPoller:
         """
         try:
             resp = await self.client.get(
-                f"{self.rest_url}/fapi/v1/ticker/24hr",
-                params={"symbol": symbol}
+                f"{self.rest_url}/fapi/v1/ticker/24hr", params={"symbol": symbol}
             )
             resp.raise_for_status()
             data = resp.json()
@@ -314,7 +307,7 @@ class BinanceRESTPoller:
                 "base_vol": float(data.get("baseVolume", data.get("volume", 0))),
                 "quote_vol": float(data["quoteVolume"]),
                 "trade_count": int(data.get("tradeCount", data.get("count", 0))),
-                "timestamp": int(data.get("closeTime", data.get("timestamp", 0)))
+                "timestamp": int(data.get("closeTime", data.get("timestamp", 0))),
             }
         except (httpx.HTTPError, KeyError, ValueError, TypeError) as e:
             logger.error(f"Error fetching ticker for {symbol}: {e}")
@@ -343,7 +336,7 @@ class ExternalApiPoller:
             return {
                 "value": 50,  # default
                 "classification": "Neutral",
-                "timestamp": datetime.utcnow().timestamp()
+                "timestamp": datetime.utcnow().timestamp(),
             }
         except httpx.HTTPError as e:
             logger.error(f"Error fetching fear & greed: {e}")
@@ -353,19 +346,14 @@ class ExternalApiPoller:
         """Get trending coins from CoinGecko."""
         try:
             resp = await self.httpx_client.get(
-                f"{self.coingecko_base}/search/trending",
-                params={"per_page": per_page}
+                f"{self.coingecko_base}/search/trending", params={"per_page": per_page}
             )
             resp.raise_for_status()
             data = resp.json()
             coins = data.get("coins", [])
             result = []
             for coin_id in coins:
-                result.append({
-                    "id": coin_id,
-                    "symbol": coin_id.lower(),
-                    "name": coin_id.upper()
-                })
+                result.append({"id": coin_id, "symbol": coin_id.lower(), "name": coin_id.upper()})
             return result
         except httpx.HTTPError as e:
             logger.error(f"Error fetching CoinGecko trending: {e}")

@@ -50,10 +50,7 @@ def calculate_volatility_vital_sign(
             # Get closing prices from last 20 candles
             closes = []
             for k in klines_1m[-20:]:
-                if isinstance(k, dict):
-                    close_price = float(k.get("close", 0))
-                else:
-                    close_price = float(k[4])  # close price
+                close_price = float(k.get("close", 0)) if isinstance(k, dict) else float(k[4])
                 closes.append(close_price)
 
             if len(closes) >= 2:
@@ -66,7 +63,9 @@ def calculate_volatility_vital_sign(
                 if len(log_returns) >= 2:
                     # Standard deviation of log returns - NOT annualized, percent per minute
                     mean_ret = sum(log_returns) / len(log_returns)
-                    variance = sum((r - mean_ret) ** 2 for r in log_returns) / (len(log_returns) - 1)
+                    variance = sum((r - mean_ret) ** 2 for r in log_returns) / (
+                        len(log_returns) - 1
+                    )
                     stdev = math.sqrt(variance)
                     vol_pct = stdev * 100  # percent per minute
 
@@ -126,7 +125,9 @@ def calculate_volatility_vital_sign(
                 log_returns = [math.log(closes[i] / closes[i - 1]) for i in range(1, len(closes))]
                 if log_returns:
                     mean_ret = sum(log_returns) / len(log_returns)
-                    variance = sum((r - mean_ret) ** 2 for r in log_returns) / (len(log_returns) - 1)
+                    variance = sum((r - mean_ret) ** 2 for r in log_returns) / (
+                        len(log_returns) - 1
+                    )
                     stdev = math.sqrt(variance)
                     vol_pm = stdev * 100
                     components = {
@@ -142,7 +143,9 @@ def calculate_volatility_vital_sign(
             metadata={
                 "sample_size": len(klines_1m) if klines_1m else 0,
                 "vol_pct_per_min": components.get("realized_vol_pct", 0),
-                "annualized_vol": components.get("realized_vol_pct", 0),  # kept for compat, now per-min
+                "annualized_vol": components.get(
+                    "realized_vol_pct", 0
+                ),  # kept for compat, now per-min
             },
             calculated_at=time.time() * 1000,
         )

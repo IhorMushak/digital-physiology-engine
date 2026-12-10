@@ -8,11 +8,9 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Dict
 
 from dpe.config import VitalSignsThresholds, settings
 from dpe.models import OrganismState, StateTransition, TransitionType, VitalSign
-from dpe.state_machine.models import StateMachineSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +27,7 @@ DEFAULT_THRESHOLDS = {
 class StateClassifier:
     """Classifies the organism's state based on vital signs."""
 
-    _SEVERITY: Dict[OrganismState, int] = {
+    _SEVERITY: dict[OrganismState, int] = {
         OrganismState.HEALTHY: 0,
         OrganismState.TENSION: 1,
         OrganismState.STRESS: 2,
@@ -84,7 +82,7 @@ class StateClassifier:
         leverage: VitalSign,
         fear: VitalSign,
         activity: VitalSign,
-        weights: Dict[str, float] | None = None,
+        weights: dict[str, float] | None = None,
     ) -> float:
         """Weighted composite 0-100. Higher = more stressed."""
         weights = weights or {
@@ -153,7 +151,9 @@ class StateClassifier:
         fear: VitalSign,
         activity: VitalSign,
     ) -> tuple[OrganismState, dict]:
-        composite = self.calculate_composite_score(liquidity, volatility, stress, leverage, fear, activity)
+        composite = self.calculate_composite_score(
+            liquidity, volatility, stress, leverage, fear, activity
+        )
         prev = self._current_state
         candidate = self.classify_state(composite)
 
@@ -198,7 +198,9 @@ class StateClassifier:
             transition = StateTransition(
                 from_state=prev,
                 to_state=new_state,
-                transition_type=TransitionType.ESCALATION if transition_type == "ESCALATION" else TransitionType.RECOVERY,
+                transition_type=TransitionType.ESCALATION
+                if transition_type == "ESCALATION"
+                else TransitionType.RECOVERY,
                 composite_score=composite,
                 trigger_vital_signs={
                     "liquidity": liquidity.score,
