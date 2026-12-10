@@ -11,9 +11,11 @@ import logging
 import secrets
 import time
 import uuid
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
@@ -25,7 +27,7 @@ from pydantic import BaseModel, Field
 from dpe.alerts.manager import manager as alert_manager
 from dpe.config import settings
 from dpe.ingestion.accumulator import DataAccumulator
-from dpe.ingestion.pipeline import ws_manager
+from dpe.ingestion.ws_manager import ws_manager
 from dpe.models import (
     AlertEvent,
     AlertSeverity,
@@ -64,14 +66,14 @@ _STATIC_DIR.mkdir(parents=True, exist_ok=True)
 # ── LIVE Binance fetch helper (real mode without mocks) ─────────────────
 
 
-async def _fetch_live_snapshot(symbol: str = "BTCUSDT"):
+async def _fetch_live_snapshot(symbol: str = "BTCUSDT") -> dict[str, Any]:
     """Fetch live Binance data for symbol to compute real vital signs.
     Returns dict with depth, klines, ticker, funding, fear_greed.
     Never raises - returns empty dict on failure."""
     sym = (symbol or "BTCUSDT").upper()
     # normalize to BTCUSDT style (no slash)
     sym = sym.replace("/", "").replace("-", "")
-    out: dict = {}
+    out: dict[str, Any] = {}
     try:
         async with httpx.AsyncClient(timeout=5) as client:
             # Order book depth for liquidity
@@ -185,17 +187,17 @@ async def _fetch_live_snapshot(symbol: str = "BTCUSDT"):
 
 
 # Background ingestion task handle
-_background_task: asyncio.Task | None = None
+_background_task: asyncio.Task[None] | None = None
 
 # Cache for the live Binance snapshot: /vital_signs is polled by the dashboard
 # every few seconds, without a cache every poll triggered 5 REST calls.
 _LIVE_SNAPSHOT_TTL_SECONDS = max(1.0, float(settings.vital_signs.update_interval))
-_live_snapshot_cache: dict = {}
+_live_snapshot_cache: dict[str, Any] = {}
 _live_snapshot_cache_at: float = 0.0
 _live_snapshot_lock = asyncio.Lock()
 
 
-async def _fetch_live_snapshot_cached(symbol: str = "BTCUSDT") -> dict:
+async def _fetch_live_snapshot_cached(symbol: str = "BTCUSDT") -> dict[str, Any]:
     """Return the live snapshot, refetching it at most every TTL seconds."""
     global _live_snapshot_cache, _live_snapshot_cache_at
 
@@ -213,7 +215,7 @@ async def _fetch_live_snapshot_cached(symbol: str = "BTCUSDT") -> dict:
         return data
 
 
-async def _background_ingestion_loop():
+async def _background_ingestion_loop() -> None:
     """Periodically refresh the cached live Binance snapshot."""
     while True:
         try:
@@ -227,7 +229,7 @@ async def _background_ingestion_loop():
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     global _background_task
     # Startup: launch background live ingestion (real mode)
     _background_task = asyncio.create_task(_background_ingestion_loop())
@@ -381,7 +383,9 @@ last_state_check: float = 0
 
 
 @app.get("/vital_signs", response_model=VitalSignsResponse)
-async def get_vital_signs(accumulator: DataAccumulator = Depends(get_accumulator)):
+async def get_vital_signs(
+    accumulator: DataAccumulator = Depends(get_accumulator),
+) -> VitalSignsResponse:
     """Get current vital signs for all monitored symbols."""
     global last_vital_signs
 
@@ -394,7 +398,7 @@ async def get_vital_signs(accumulator: DataAccumulator = Depends(get_accumulator
     recent_klines = accumulator.get_recent_klines("btcusdt", "1m", hours=1)
 
     # REAL MODE: if DB empty, fetch live Binance snapshot (no mocks)
-    live_snapshot: dict = {}
+    live_snapshot: dict[str, Any] = {}
     if not recent_klines or len(recent_klines) < 5:
         try:
             live_snapshot = await _fetch_live_snapshot_cached()
@@ -633,22 +637,28 @@ async def get_vital_signs(accumulator: DataAccumulator = Depends(get_accumulator
 
 
 @app.get("/state", response_model=StateResponse)
-async def get_state(accumulator: DataAccumulator = Depends(get_accumulator)):
+async def get_state(
+    accumulator: DataAccumulator = Depends(get_accumulator),
+) -> StateResponse:
     """Get current organism state classification."""
     global last_vital_signs
 
-    if last_vital_signs is None:
+    snapshot = last_vital_signs
+    if snapshot is None:
         # Calculate vital signs first
         await get_vital_signs(accumulator)
+        snapshot = last_vital_signs
+    if snapshot is None:
+        raise HTTPException(status_code=503, detail="vital signs are not available yet")
 
     # Calculate composite score and classify state
     composite = state_classifier.calculate_composite_score(
-        last_vital_signs.liquidity,
-        last_vital_signs.volatility,
-        last_vital_signs.stress,
-        last_vital_signs.leverage,
-        last_vital_signs.fear,
-        last_vital_signs.activity,
+        snapshot.liquidity,
+        snapshot.volatility,
+        snapshot.stress,
+        snapshot.leverage,
+        snapshot.fear,
+        snapshot.activity,
     )
 
     new_state = state_classifier.classify_state(composite)
@@ -658,10 +668,9 @@ async def get_state(accumulator: DataAccumulator = Depends(get_accumulator)):
 
     # Integrate AlertManager: evaluate and dispatch async without blocking
     try:
-        if last_vital_signs is not None:
-            alerts = alert_manager.check(new_state, composite, last_vital_signs)
-            for _alert in alerts:
-                asyncio.create_task(alert_manager.dispatch(_alert))
+        alerts = alert_manager.check(new_state, composite, snapshot)
+        for _alert in alerts:
+            asyncio.create_task(alert_manager.dispatch(_alert))
     except Exception as e:
         logger.warning("alert check failed in get_state: %s", e)
 
@@ -705,7 +714,7 @@ async def get_state(accumulator: DataAccumulator = Depends(get_accumulator)):
 async def get_vital_signs_history(
     hours: int = Query(default=1, ge=1, le=168),
     accumulator: DataAccumulator = Depends(get_accumulator),
-):
+) -> dict[str, Any]:
     """Return vital signs history for the last N hours. Always 200, empty list if none."""
     try:
         points = accumulator.get_vital_signs_history(hours=hours)
@@ -722,7 +731,7 @@ async def get_vital_signs_history(
 async def get_state_history(
     hours: int = Query(default=1, ge=1, le=168),
     accumulator: DataAccumulator = Depends(get_accumulator),
-):
+) -> dict[str, Any]:
     """Return state history for the last N hours. Always 200, empty list if none."""
     try:
         points = accumulator.get_state_history(hours=hours)
@@ -735,7 +744,7 @@ async def get_state_history(
 
 
 @app.get("/health", response_model=HealthResponse)
-async def health_check():
+async def health_check() -> HealthResponse:
     """System health check."""
     return HealthResponse(
         ws_connected=ws_manager._public_connection is not None,
@@ -744,7 +753,7 @@ async def health_check():
 
 
 @app.get("/symbols", response_model=SymbolsResponse)
-async def get_symbols():
+async def get_symbols() -> SymbolsResponse:
     """Get monitored symbols."""
     return SymbolsResponse(
         symbols=settings.vital_signs.symbols,
@@ -753,10 +762,10 @@ async def get_symbols():
 
 
 @app.get("/tickers")
-async def get_tickers():
+async def get_tickers() -> dict[str, Any]:
     """Multi-symbol live tickers for BTC/ETH/SOL via Binance (public, no auth)."""
     symbols = ["BTCUSDT", "ETHUSDT", "SOLUSDT"]
-    out: dict = {}
+    out: dict[str, Any] = {}
     try:
         async with httpx.AsyncClient(timeout=5) as client:
             for sym in symbols:
@@ -805,14 +814,16 @@ async def get_tickers():
     return out
 
 
-def _build_causal_history(accumulator: DataAccumulator) -> tuple[dict, list[float]]:
+def _build_causal_history(
+    accumulator: DataAccumulator,
+) -> tuple[dict[str, list[float]], list[float]]:
     """Build aligned vital-sign series and their timestamps from the history.
 
     The series are sorted oldest first and the matching Unix-ms timestamps are
     returned, so the causal graph can work with real time windows and lags
     instead of sample indexes.
     """
-    hd: dict = {
+    hd: dict[str, list[float]] = {
         "liquidity": [],
         "volatility": [],
         "stress": [],
@@ -820,7 +831,7 @@ def _build_causal_history(accumulator: DataAccumulator) -> tuple[dict, list[floa
         "fear": [],
         "activity": [],
     }
-    hist: list[dict] = []
+    hist: list[dict[str, Any]] = []
     try:
         hist = accumulator.get_vital_signs_history(hours=1)
     except Exception as e:
@@ -840,7 +851,9 @@ def _build_causal_history(accumulator: DataAccumulator) -> tuple[dict, list[floa
 
 
 @app.get("/narrative", response_model=NarrativeOutput)
-async def get_narrative(accumulator: DataAccumulator = Depends(get_accumulator)):
+async def get_narrative(
+    accumulator: DataAccumulator = Depends(get_accumulator),
+) -> NarrativeOutput:
     """Generate narrative from the current snapshot (last_vital_signs).
 
     Public, no auth. Always 200 or a 500 with a fallback narrative.
@@ -856,7 +869,7 @@ async def get_narrative(accumulator: DataAccumulator = Depends(get_accumulator))
             # fallback neutral narrative without vital signs
             from dpe.models import VitalSign, VitalSignName
 
-            def _fb(n):
+            def _fb(n: VitalSignName) -> VitalSign:
                 return VitalSign(
                     name=n,
                     score=50,
@@ -875,7 +888,7 @@ async def get_narrative(accumulator: DataAccumulator = Depends(get_accumulator))
                 activity=_fb(VitalSignName.ACTIVITY),
                 timestamp=time.time() * 1000,
             )
-            last_vital_signs = snap  # type: ignore
+            last_vital_signs = snap
         # compute composite & state
         try:
             composite = state_classifier.calculate_composite_score(
@@ -947,7 +960,9 @@ async def get_narrative(accumulator: DataAccumulator = Depends(get_accumulator))
 
 
 @app.get("/causal_graph", response_model=CausalGraphSnapshot)
-async def get_causal_graph(accumulator: DataAccumulator = Depends(get_accumulator)):
+async def get_causal_graph(
+    accumulator: DataAccumulator = Depends(get_accumulator),
+) -> CausalGraphSnapshot:
     """Return causal graph snapshot via calculate_causal_edges from the history. Always 200."""
     try:
         if calculate_causal_edges is None:
@@ -978,7 +993,7 @@ async def get_alerts(
     limit: int = Query(default=50, ge=1, le=500),
     since: float | None = Query(default=None),
     severity: AlertSeverity | None = Query(default=None),
-):
+) -> list[AlertEventPublic]:
     """List recent AlertEvent with optional filters (webhook_url redacted)."""
     history = alert_manager.get_history(limit=limit, since=since, severity=severity)
     return [_to_public(e) for e in history]
@@ -987,7 +1002,7 @@ async def get_alerts(
 @app.post("/alerts/test", response_model=AlertEventPublic)
 async def post_alerts_test(
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
-):
+) -> AlertEventPublic:
     """Dispatch a test alert (never blocks, delivered async).
 
     Auth rules:
@@ -1026,13 +1041,16 @@ async def post_alerts_test(
             pass
 
     # Build rich title/message with drivers/recommendation when vital signs available
-    def _fallback_recommendation(s: OrganismState) -> str:
+    def _fallback_recommendation(state: OrganismState) -> str:
         return "Continue monitoring."
 
+    _alert_reco: Callable[[OrganismState], str] = _fallback_recommendation
     try:
-        from dpe.alerts.manager import _recommendation as _alert_reco
+        from dpe.alerts.manager import _recommendation as _manager_reco
+
+        _alert_reco = _manager_reco
     except Exception:
-        _alert_reco = _fallback_recommendation
+        logger.warning("alert recommendation helper unavailable, using the fallback")
     title = "Test Alert"
     message = "This is a test alert dispatched via POST /alerts/test"
     if last_vital_signs is not None and vital_dict:
@@ -1120,7 +1138,7 @@ async def post_alerts_test(
 
 
 @app.websocket("/ws/vital_signs")
-async def websocket_vital_signs(websocket: WebSocket):
+async def websocket_vital_signs(websocket: WebSocket) -> None:
     """WebSocket endpoint for real-time vital signs."""
     await websocket.accept()
     try:
@@ -1178,7 +1196,7 @@ async def websocket_vital_signs(websocket: WebSocket):
 
 
 @app.get("/", response_class=HTMLResponse)
-async def dashboard():
+async def dashboard() -> HTMLResponse:
     """Serve the dashboard HTML page."""
     dashboard_path = _STATIC_DIR / "dashboard.html"
     if dashboard_path.exists():

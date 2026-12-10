@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import time
+from typing import Any
 
 from dpe.config import VitalSignsThresholds, settings
 from dpe.models import OrganismState, StateTransition, TransitionType, VitalSign
@@ -150,7 +151,7 @@ class StateClassifier:
         leverage: VitalSign,
         fear: VitalSign,
         activity: VitalSign,
-    ) -> tuple[OrganismState, dict]:
+    ) -> tuple[OrganismState, dict[str, Any]]:
         composite = self.calculate_composite_score(
             liquidity, volatility, stress, leverage, fear, activity
         )
@@ -237,7 +238,7 @@ class StateClassifier:
     def _now_ms() -> float:
         return time.time() * 1000
 
-    def get_state_info(self) -> dict:
+    def get_state_info(self) -> dict[str, Any]:
         return {
             "current_state": self._current_state,
             "time_in_current_state_seconds": round(self._time_in_current_state, 2),
@@ -245,7 +246,7 @@ class StateClassifier:
             "composite_score": self._last_composite,
         }
 
-    def reset(self):
+    def reset(self) -> None:
         self._current_state = OrganismState.HEALTHY
         self._time_in_current_state = 0.0
         self._consecutive_count = 0

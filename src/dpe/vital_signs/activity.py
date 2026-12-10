@@ -18,7 +18,9 @@ neutral (50) instead of pretending that the market is quiet.
 
 import logging
 import math
+from collections.abc import Sequence
 from datetime import datetime
+from typing import Any
 
 from dpe.config import VitalSignsThresholds
 from dpe.ingestion.accumulator import DataAccumulator
@@ -36,7 +38,7 @@ _POINTS_PER_DOUBLING = 25.0
 _NEUTRAL_SCORE = 50.0
 
 
-def _kline_metrics(kline) -> tuple[float | None, float, float]:
+def _kline_metrics(kline: dict[str, Any] | list[Any]) -> tuple[float | None, float, float]:
     """Extract (open_time, quote_volume, trades_count) from a candle.
 
     Supports the dict format produced by the accumulator and the raw Binance
@@ -77,12 +79,12 @@ def _median(values: list[float]) -> float:
 
 
 def calculate_activity_vital_sign(
-    recent_trades: list[dict] | None = None,
-    recent_klines: list[dict] | None = None,
+    recent_trades: Sequence[dict[str, Any]] | None = None,
+    recent_klines: Sequence[dict[str, Any] | list[Any]] | None = None,
     whale_activity: dict[str, int] | None = None,
     accumulator: DataAccumulator | None = None,
     thresholds: VitalSignsThresholds | None = None,
-    ticker: dict | None = None,
+    ticker: dict[str, Any] | None = None,
 ) -> VitalSign:
     """Calculate activity vital sign from trade and volume data.
 

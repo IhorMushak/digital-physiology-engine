@@ -15,13 +15,14 @@ ratio longs/shorts, it is converted to proportion.
 
 import logging
 import time
+from typing import Any
 
 from dpe.models import VitalSign, VitalSignName
 
 logger = logging.getLogger(__name__)
 
 
-def _parse_funding_rate(funding_rate) -> float | None:
+def _parse_funding_rate(funding_rate: float | dict[str, Any] | None) -> float | None:
     if funding_rate is None:
         return None
     try:
@@ -42,7 +43,7 @@ def _parse_funding_rate(funding_rate) -> float | None:
         return None
 
 
-def _parse_long_proportion(long_short_ratio) -> float | None:
+def _parse_long_proportion(long_short_ratio: float | dict[str, Any] | None) -> float | None:
     if long_short_ratio is None:
         return None
     try:
@@ -80,9 +81,9 @@ def _parse_long_proportion(long_short_ratio) -> float | None:
 
 
 def calculate_leverage_vital_sign(
-    funding_rate: float | dict | None = None,
-    long_short_ratio: float | dict | None = None,
-    long_short_account_ratio: float | dict | None = None,
+    funding_rate: float | dict[str, Any] | None = None,
+    long_short_ratio: float | dict[str, Any] | None = None,
+    long_short_account_ratio: float | dict[str, Any] | None = None,
 ) -> VitalSign:
     """Calculate leverage vital sign.
 

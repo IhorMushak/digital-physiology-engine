@@ -5,15 +5,10 @@ causal graph, narrative output, alerts, and API request/response models.
 """
 
 from datetime import datetime
+from enum import StrEnum
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
-
-# Use StrEnum for Python 3.11+ (we're on 3.12+)
-try:
-    from enum import StrEnum
-except ImportError:  # pragma: no cover
-    from enum import Enum as StrEnum  # type: ignore[no-redef]
 
 # ---------------------------------------------------------------------------
 # Enums

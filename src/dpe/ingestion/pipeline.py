@@ -13,6 +13,7 @@ import asyncio
 import logging
 import time
 
+from dpe.config import settings
 from dpe.ingestion.accumulator import DataAccumulator
 from dpe.ingestion.ws_manager import external_poller, rest_poller, ws_manager
 
@@ -22,7 +23,7 @@ logger = logging.getLogger(__name__)
 class IngestionPipeline:
     """Main pipeline that coordinates all data ingestion."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         # The accumulator is created lazily: importing this module must not open
         # a database connection (the API imports it only to reach `ws_manager`).
         self._accumulator: DataAccumulator | None = None
@@ -37,7 +38,7 @@ class IngestionPipeline:
             self._accumulator = DataAccumulator()
         return self._accumulator
 
-    async def start(self):
+    async def start(self) -> None:
         """Start the ingestion pipeline."""
         if self._running:
             logger.warning("Pipeline already running")
@@ -57,7 +58,7 @@ class IngestionPipeline:
 
         logger.info("Ingestion pipeline started")
 
-    async def stop(self):
+    async def stop(self) -> None:
         """Stop the ingestion pipeline."""
         self._running = False
         await ws_manager.stop()
@@ -68,12 +69,12 @@ class IngestionPipeline:
             self._accumulator = None
         logger.info("Ingestion pipeline stopped")
 
-    async def _periodic_rest_poll(self):
+    async def _periodic_rest_poll(self) -> None:
         """Periodically poll Binance REST API for key data."""
         while self._running:
             try:
                 # Poll for each symbol
-                for symbol in ws_manager.vital_signs_config.symbols:
+                for symbol in settings.vital_signs.symbols:
                     # Get funding rate (every 30 seconds)
                     funding = await rest_poller.get_funding_rate(symbol)
                     if funding:
@@ -111,7 +112,7 @@ class IngestionPipeline:
                 logger.error(f"Error in REST poll: {e}")
                 await asyncio.sleep(5)
 
-    async def _periodic_vital_signs(self):
+    async def _periodic_vital_signs(self) -> None:
         """Calculate and store vital signs at regular intervals."""
         while self._running:
             try:
@@ -137,7 +138,7 @@ class IngestionPipeline:
                 logger.error(f"Error calculating vital signs: {e}")
                 await asyncio.sleep(5)
 
-    async def _periodic_state_check(self):
+    async def _periodic_state_check(self) -> None:
         """Check and classify organism state at regular intervals."""
         while self._running:
             try:
@@ -169,7 +170,7 @@ class IngestionPipeline:
                 logger.error(f"Error checking state: {e}")
                 await asyncio.sleep(5)
 
-    async def _periodic_external_poll(self):
+    async def _periodic_external_poll(self) -> None:
         """Periodically poll external APIs (fear & greed, trending)."""
         while self._running:
             try:
@@ -202,12 +203,12 @@ class IngestionPipeline:
 pipeline = IngestionPipeline()
 
 
-async def start_pipeline():
+async def start_pipeline() -> None:
     """Start the ingestion pipeline."""
     await pipeline.start()
 
 
-async def stop_pipeline():
+async def stop_pipeline() -> None:
     """Stop the ingestion pipeline."""
     await pipeline.stop()
 

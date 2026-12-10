@@ -11,6 +11,8 @@ Score 0-100:
 import logging
 import math
 import time
+from collections.abc import Sequence
+from typing import Any
 
 from dpe.config import VitalSignsThresholds
 from dpe.models import VitalSign, VitalSignName
@@ -19,8 +21,8 @@ logger = logging.getLogger(__name__)
 
 
 def calculate_volatility_vital_sign(
-    klines_1m: list[list] | None,
-    klines_5m: list[list] | None = None,
+    klines_1m: Sequence[list[Any] | dict[str, Any]] | None,
+    klines_5m: Sequence[list[Any] | dict[str, Any]] | None = None,
     mark_price: float | None = None,
     thresholds: VitalSignsThresholds | None = None,
 ) -> VitalSign:
@@ -48,14 +50,14 @@ def calculate_volatility_vital_sign(
         # Calculate realized volatility from 1m klines
         if klines_1m and len(klines_1m) >= 20:
             # Get closing prices from last 20 candles
-            closes = []
+            closes: list[float] = []
             for k in klines_1m[-20:]:
                 close_price = float(k.get("close", 0)) if isinstance(k, dict) else float(k[4])
                 closes.append(close_price)
 
             if len(closes) >= 2:
                 # Calculate log returns
-                log_returns = []
+                log_returns: list[float] = []
                 for i in range(1, len(closes)):
                     log_return = math.log(closes[i] / closes[i - 1])
                     log_returns.append(log_return)
@@ -114,13 +116,16 @@ def calculate_volatility_vital_sign(
                 score = 50
                 label = "Unknown"
 
-        components: dict = {}
+        components: dict[str, Any] = {}
         if klines_1m and len(klines_1m) >= 20:
             # Include volatility components (non-annualized)
             if isinstance(klines_1m[0], dict):
-                closes = [float(k.get("close", 0)) for k in klines_1m[-20:]]
+                closes = [
+                    float(k.get("close", 0)) if isinstance(k, dict) else float(k[4])
+                    for k in klines_1m[-20:]
+                ]
             else:
-                closes = [float(k[4]) for k in klines_1m[-20:]]
+                closes = [float(k[4]) for k in klines_1m[-20:] if not isinstance(k, dict)]
             if len(closes) >= 2:
                 log_returns = [math.log(closes[i] / closes[i - 1]) for i in range(1, len(closes))]
                 if log_returns:

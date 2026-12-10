@@ -16,6 +16,7 @@ import sqlite3
 import threading
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from dpe.config import settings
 
@@ -136,7 +137,7 @@ class DataAccumulator:
                 self._connections.append(conn)
         return conn
 
-    def _init_db(self):
+    def _init_db(self) -> None:
         """Initialize database tables (and migrate outdated ones)."""
         conn = self._get_conn()
         schema_path = Path(__file__).parent / SCHEMA_FILENAME
@@ -230,7 +231,7 @@ class DataAccumulator:
             )
             conn.execute(f"DROP TABLE {legacy_name}")
 
-    def _create_basic_tables(self, conn: sqlite3.Connection):
+    def _create_basic_tables(self, conn: sqlite3.Connection) -> None:
         """Create basic tables if schema.sql is not available."""
         conn.executescript("""
             CREATE TABLE IF NOT EXISTS klines (
@@ -297,7 +298,7 @@ class DataAccumulator:
             );
         """)
 
-    def store_klines(self, symbol: str, interval: str, kline_data: list[dict]):
+    def store_klines(self, symbol: str, interval: str, kline_data: list[list[Any]]) -> None:
         """Store kline/candlestick data.
 
         Accepts the raw Binance REST kline list:
@@ -339,7 +340,7 @@ class DataAccumulator:
         quantity: float,
         value_usd: float,
         timestamp: int,
-    ):
+    ) -> None:
         """Store liquidation event."""
         conn = self._get_conn()
         conn.execute(
@@ -354,7 +355,7 @@ class DataAccumulator:
 
     def store_funding_rate(
         self, symbol: str, funding_rate: float, funding_time: int, mark_price: float
-    ):
+    ) -> None:
         """Store funding rate record."""
         conn = self._get_conn()
         conn.execute(
@@ -367,7 +368,7 @@ class DataAccumulator:
         )
         conn.commit()
 
-    def store_open_interest(self, symbol: str, open_interest: float, timestamp: int):
+    def store_open_interest(self, symbol: str, open_interest: float, timestamp: int) -> None:
         """Store open interest record."""
         conn = self._get_conn()
         conn.execute(
@@ -381,8 +382,12 @@ class DataAccumulator:
         conn.commit()
 
     def store_vital_signs(
-        self, timestamp: int, snapshot: dict, composite_score: float, overall_state: str
-    ):
+        self,
+        timestamp: int,
+        snapshot: dict[str, Any],
+        composite_score: float,
+        overall_state: str,
+    ) -> None:
         """Store vital signs history."""
         conn = self._get_conn()
         conn.execute(
@@ -414,7 +419,7 @@ class DataAccumulator:
         new_state: str,
         composite_score: float,
         time_in_state: float,
-    ):
+    ) -> None:
         """Store state history."""
         conn = self._get_conn()
         conn.execute(
@@ -427,7 +432,7 @@ class DataAccumulator:
         )
         conn.commit()
 
-    def store_fear_greed(self, timestamp: int, value: int, classification: str):
+    def store_fear_greed(self, timestamp: int, value: int, classification: str) -> None:
         """Store fear & greed index."""
         conn = self._get_conn()
         conn.execute(
@@ -440,7 +445,9 @@ class DataAccumulator:
         )
         conn.commit()
 
-    def get_recent_klines(self, symbol: str, interval: str = "1m", hours: int = 1) -> list[dict]:
+    def get_recent_klines(
+        self, symbol: str, interval: str = "1m", hours: int = 1
+    ) -> list[dict[str, Any]]:
         """Get recent kline data from DB."""
         conn = self._get_conn()
         cutoff = int(datetime.utcnow().timestamp() * 1000) - hours * 3600 * 1000
@@ -454,7 +461,7 @@ class DataAccumulator:
             (symbol, interval, cutoff),
         ).fetchall()
 
-        result = []
+        result: list[dict[str, Any]] = []
         for row in rows:
             result.append(
                 {
@@ -470,7 +477,7 @@ class DataAccumulator:
             )
         return result
 
-    def get_liquidations_recent(self, symbol: str, minutes: int = 60) -> list[dict]:
+    def get_liquidations_recent(self, symbol: str, minutes: int = 60) -> list[dict[str, Any]]:
         """Get recent liquidations from DB."""
         conn = self._get_conn()
         cutoff = int(datetime.utcnow().timestamp() * 1000) - minutes * 60 * 1000
@@ -484,7 +491,7 @@ class DataAccumulator:
             (symbol, cutoff),
         ).fetchall()
 
-        result = []
+        result: list[dict[str, Any]] = []
         for row in rows:
             result.append(
                 {
@@ -498,7 +505,7 @@ class DataAccumulator:
             )
         return result
 
-    def get_open_interest_history(self, symbol: str, hours: int = 1) -> list[dict]:
+    def get_open_interest_history(self, symbol: str, hours: int = 1) -> list[dict[str, Any]]:
         """Get stored open interest records for a symbol (newest first)."""
         conn = self._get_conn()
         cutoff = int(datetime.utcnow().timestamp() * 1000) - hours * 3600 * 1000
@@ -521,7 +528,7 @@ class DataAccumulator:
             for row in rows
         ]
 
-    def get_vital_signs_history(self, hours: int = 1) -> list[dict]:
+    def get_vital_signs_history(self, hours: int = 1) -> list[dict[str, Any]]:
         """Get vital signs history from DB."""
         conn = self._get_conn()
         cutoff = int(datetime.utcnow().timestamp() * 1000) - hours * 3600 * 1000
@@ -537,7 +544,7 @@ class DataAccumulator:
             (cutoff,),
         ).fetchall()
 
-        result = []
+        result: list[dict[str, Any]] = []
         for row in rows:
             result.append(
                 {
@@ -554,7 +561,7 @@ class DataAccumulator:
             )
         return result
 
-    def get_state_history(self, hours: int = 1) -> list[dict]:
+    def get_state_history(self, hours: int = 1) -> list[dict[str, Any]]:
         """Get state history from DB."""
         conn = self._get_conn()
         cutoff = int(datetime.utcnow().timestamp() * 1000) - hours * 3600 * 1000
@@ -568,7 +575,7 @@ class DataAccumulator:
             (cutoff,),
         ).fetchall()
 
-        result = []
+        result: list[dict[str, Any]] = []
         for row in rows:
             result.append(
                 {
@@ -581,7 +588,7 @@ class DataAccumulator:
             )
         return result
 
-    def get_fear_greed_history(self, hours: int = 24) -> list[dict]:
+    def get_fear_greed_history(self, hours: int = 24) -> list[dict[str, Any]]:
         """Get fear & greed index history from DB."""
         conn = self._get_conn()
         cutoff = int(datetime.utcnow().timestamp() * 1000) - hours * 3600 * 1000
@@ -595,12 +602,12 @@ class DataAccumulator:
             (cutoff,),
         ).fetchall()
 
-        result = []
+        result: list[dict[str, Any]] = []
         for row in rows:
             result.append({"timestamp": row[0], "value": row[1], "classification": row[2]})
         return result
 
-    def close(self):
+    def close(self) -> None:
         """Close every database connection opened by this accumulator."""
         with self._connections_lock:
             connections = list(self._connections)

@@ -8,9 +8,10 @@ States: HEALTHY → TENSION → STRESS → ACUTE_SHOCK
 
 import logging
 from datetime import datetime
+from typing import Any
 
 from dpe.config import VitalSignsThresholds
-from dpe.models import VitalSign, VitalSignName
+from dpe.models import OrderBookSnapshot, VitalSign, VitalSignName
 
 logger = logging.getLogger(__name__)
 
@@ -19,8 +20,8 @@ logger = logging.getLogger(__name__)
 
 
 def calculate_liquidity_vital_sign(
-    order_book_snapshot,
-    recent_trades: list,
+    order_book_snapshot: OrderBookSnapshot | Any,
+    recent_trades: list[dict[str, Any]],
     thresholds: VitalSignsThresholds | None = None,
 ) -> VitalSign:
     """Calculate liquidity vital sign from order book and trade data.

@@ -15,6 +15,7 @@ The raw Fear & Greed index runs the other way round (0 = Extreme Fear,
 
 import logging
 from datetime import datetime
+from typing import Any
 
 from dpe.config import VitalSignsThresholds
 from dpe.ingestion.accumulator import DataAccumulator
@@ -24,8 +25,7 @@ logger = logging.getLogger(__name__)
 
 
 def calculate_fear_vital_sign(
-    fear_greed_index: dict | None = None,
-    external_poller=None,
+    fear_greed_index: dict[str, Any] | None = None,
     accumulator: DataAccumulator | None = None,
     thresholds: VitalSignsThresholds | None = None,
 ) -> VitalSign:
@@ -39,8 +39,9 @@ def calculate_fear_vital_sign(
     - 80-100: EXTREME FEAR
 
     Args:
-        fear_greed_index: dict with "value" (0-100) and "classification"
-        external_poller: ExternalApiPoller for fetching F&G
+        fear_greed_index: dict with "value" (0-100) and "classification". The
+            caller fetches the index (the external poller is async, this
+            calculator is not), a missing value means "neutral".
         accumulator: DataAccumulator for accessing historical F&G
         thresholds: VitalSignsThresholds for label determination
 
@@ -54,12 +55,7 @@ def calculate_fear_vital_sign(
         if fear_greed_index and "value" in fear_greed_index:
             fg_value = fear_greed_index["value"]
         else:
-            # Fetch from external source
-            if external_poller:
-                fg_data = external_poller.get_fear_greed_index()
-                fg_value = fg_data["value"] if fg_data and "value" in fg_data else 50
-            else:
-                fg_value = 50  # default neutral
+            fg_value = 50  # default neutral
 
         # Fear & Greed index: 0 = Extreme Fear, 100 = Extreme Greed.
         # The vital sign score is stress oriented (higher = worse), so it is
@@ -81,7 +77,7 @@ def calculate_fear_vital_sign(
 
         fg_class = "Neutral"
         if fear_greed_index and isinstance(fear_greed_index, dict):
-            fg_class = fear_greed_index.get("classification", "Neutral")
+            fg_class = str(fear_greed_index.get("classification", "Neutral"))
         components = {
             "fear_greed_value": float(fg_value),
         }
@@ -89,7 +85,7 @@ def calculate_fear_vital_sign(
         metadata_class = fg_class
 
         # Get historical context from accumulator
-        metadata = {
+        metadata: dict[str, Any] = {
             "fear_greed_value": fg_value,
             "classification": metadata_class,
         }

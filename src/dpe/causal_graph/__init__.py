@@ -54,7 +54,7 @@ def _pearson(xs: list[float], ys: list[float]) -> float | None:
         return None
     rho = cov / ((var_x**0.5) * (var_y**0.5))
     # Guard against floating point overshoot (1.0000000000000002).
-    return max(-1.0, min(1.0, rho))
+    return float(max(-1.0, min(1.0, rho)))
 
 
 def _median_interval(timestamps: list[float]) -> float:
@@ -69,7 +69,7 @@ def _median_interval(timestamps: list[float]) -> float:
 
 
 def calculate_causal_edges(
-    historical_data: dict,
+    historical_data: dict[str, list[float]],
     window_seconds: int = 300,
     timestamps: list[float] | None = None,
     sample_interval_seconds: float = 10.0,

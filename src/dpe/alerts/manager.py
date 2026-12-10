@@ -278,8 +278,8 @@ class AlertManager:
 
         # Precompute risk drivers (top vitals elevated).
         # All vital signs are stress oriented: higher score = worse.
-        def _risk_items():
-            items = []
+        def _risk_items() -> list[tuple[str, VitalSign, float]]:
+            items: list[tuple[str, VitalSign, float]] = []
             for k, vs in vital_by_name.items():
                 sc = float(vs.score)
                 if sc > 60:

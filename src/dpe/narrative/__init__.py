@@ -5,9 +5,11 @@ key drivers, and recommendations based on vital signs and state transitions.
 """
 
 import time
+from typing import TypedDict
 
 from dpe.models import (
     AlertSeverity,
+    CausalEdge,
     NarrativeOutput,
     NarrativeSegment,
     OrganismState,
@@ -16,8 +18,18 @@ from dpe.models import (
 
 __all__ = ["NarrativeOutput", "NarrativeSegment", "generate_narrative"]
 
+
+class _NarrativeTemplate(TypedDict):
+    """Text blocks used to render the narrative of one organism state."""
+
+    headline: str
+    summary: str
+    drivers: list[str]
+    recommendation: str
+
+
 # Template narratives for different states
-_NARRATIVE_TEMPLATES = {
+_NARRATIVE_TEMPLATES: dict[OrganismState, _NarrativeTemplate] = {
     OrganismState.HEALTHY: {
         "headline": "Market Organism in Healthy State",
         "summary": (
@@ -90,7 +102,7 @@ def generate_narrative(
     composite_score: float,
     vital_signs: VitalSignsSnapshot,
     previous_state: OrganismState | None = None,
-    causal_edges: list | None = None,
+    causal_edges: list[CausalEdge] | None = None,
 ) -> NarrativeOutput:
     """Generate a human-readable narrative explanation of the current state.
 
@@ -107,7 +119,7 @@ def generate_narrative(
     template = _NARRATIVE_TEMPLATES.get(state, _NARRATIVE_TEMPLATES[OrganismState.HEALTHY])
 
     # Build key drivers from vital signs
-    key_drivers = []
+    key_drivers: list[str] = []
     for vs_name, vs_score in vital_signs.scores.items():
         if vs_score > 60:
             # High stress contributor
@@ -122,7 +134,7 @@ def generate_narrative(
             key_drivers.append(name_map.get(vs_name, f"{vs_name} elevated"))
 
     # Build segments
-    segments = []
+    segments: list[NarrativeSegment] = []
     if previous_state and previous_state != state:
         # Transition occurred
         severity_map = {

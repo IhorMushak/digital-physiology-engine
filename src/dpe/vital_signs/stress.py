@@ -12,6 +12,7 @@ Score 0-100:
 
 import logging
 from datetime import datetime
+from typing import Any
 
 from dpe.config import VitalSignsThresholds
 from dpe.ingestion.accumulator import DataAccumulator
@@ -22,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 def calculate_stress_vital_sign(
     accumulator: DataAccumulator,
-    recent_liquidations: list[dict] | None = None,
+    recent_liquidations: list[dict[str, Any]] | None = None,
     recent_open_interest: dict[str, float] | None = None,
     liquidation_velocity: float | None = None,
     thresholds: VitalSignsThresholds | None = None,
