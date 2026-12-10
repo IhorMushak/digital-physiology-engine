@@ -10,7 +10,7 @@ import logging
 import time
 from typing import Dict
 
-from dpe.config import VitalSignsThresholds
+from dpe.config import VitalSignsThresholds, settings
 from dpe.models import OrganismState, StateTransition, TransitionType, VitalSign
 from dpe.state_machine.models import StateMachineSnapshot
 
@@ -48,13 +48,30 @@ class StateClassifier:
     _MIN_TIME_IN_STATE: float = 60.0
     _MIN_CONSECUTIVE: int = 2
 
-    def __init__(self, thresholds: VitalSignsThresholds | None = None):
+    def __init__(
+        self,
+        thresholds: VitalSignsThresholds | None = None,
+        min_time_in_state: float | None = None,
+        min_consecutive: int | None = None,
+    ):
         if thresholds is None:
             thresholds = VitalSignsThresholds(critical=80, warning=60, healthy=30)
         self.thresholds = thresholds
+        # A transition is applied only after the state was held long enough and
+        # the new state was seen in `_MIN_CONSECUTIVE` consecutive evaluations.
+        self.min_time_in_state = (
+            float(settings.state_machine.min_time_in_state)
+            if min_time_in_state is None
+            else float(min_time_in_state)
+        )
+        self.min_consecutive = (
+            self._MIN_CONSECUTIVE if min_consecutive is None else int(min_consecutive)
+        )
         self._current_state: OrganismState = OrganismState.HEALTHY
         self._time_in_current_state: float = 0.0
         self._consecutive_count: int = 0
+        self._pending_state: OrganismState | None = None
+        self._pending_count: int = 0
         self._state_history: list[StateTransition] = []
         self._last_composite: float = 0.0
         self._last_ts: float = time.time() * 1000
@@ -138,8 +155,38 @@ class StateClassifier:
     ) -> tuple[OrganismState, dict]:
         composite = self.calculate_composite_score(liquidity, volatility, stress, leverage, fear, activity)
         prev = self._current_state
-        new_state = self.classify_state(composite)
+        candidate = self.classify_state(composite)
+
+        # Dwell time: a new state must be observed `_min_consecutive` times in a
+        # row and the current state must have been held for `min_time_in_state`
+        # seconds before the transition is applied.
+        new_state = prev
         transition_type = "STABLE"
+        if candidate == prev:
+            self._pending_state = None
+            self._pending_count = 0
+        else:
+            if candidate == self._pending_state:
+                self._pending_count += 1
+            else:
+                self._pending_state = candidate
+                self._pending_count = 1
+            dwell_ok = self._time_in_current_state >= self.min_time_in_state
+            if self._pending_count >= self.min_consecutive and dwell_ok:
+                new_state = candidate
+                self._pending_state = None
+                self._pending_count = 0
+            else:
+                logger.debug(
+                    "transition %s -> %s delayed (%d/%d consecutive, %.1fs/%ss in state)",
+                    prev.value,
+                    candidate.value,
+                    self._pending_count,
+                    self.min_consecutive,
+                    self._time_in_current_state,
+                    self.min_time_in_state,
+                )
+
         if new_state != prev:
             self._consecutive_count = 1
             self._time_in_current_state = 0.0
@@ -179,6 +226,8 @@ class StateClassifier:
             "transition_type": transition_type,
             "time_in_current_state_seconds": round(self._time_in_current_state, 2),
             "consecutive_evaluations": self._consecutive_count,
+            "pending_state": self._pending_state,
+            "pending_count": self._pending_count,
         }
         return new_state, info
 
@@ -198,5 +247,7 @@ class StateClassifier:
         self._current_state = OrganismState.HEALTHY
         self._time_in_current_state = 0.0
         self._consecutive_count = 0
+        self._pending_state = None
+        self._pending_count = 0
         self._state_history = []
         self._last_composite = 0.0

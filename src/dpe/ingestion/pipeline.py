@@ -23,10 +23,19 @@ class IngestionPipeline:
     """Main pipeline that coordinates all data ingestion."""
 
     def __init__(self):
-        self.accumulator = DataAccumulator()
+        # The accumulator is created lazily: importing this module must not open
+        # a database connection (the API imports it only to reach `ws_manager`).
+        self._accumulator: DataAccumulator | None = None
         self._running = False
         self._last_vital_signs = 0
         self._last_state_check = 0
+
+    @property
+    def accumulator(self) -> DataAccumulator:
+        """The shared data accumulator (created on first use)."""
+        if self._accumulator is None:
+            self._accumulator = DataAccumulator()
+        return self._accumulator
 
     async def start(self):
         """Start the ingestion pipeline."""
@@ -54,7 +63,9 @@ class IngestionPipeline:
         await ws_manager.stop()
         await rest_poller.close()
         await external_poller.close()
-        await self.accumulator.close()
+        if self._accumulator is not None:
+            self._accumulator.close()
+            self._accumulator = None
         logger.info("Ingestion pipeline stopped")
 
     async def _periodic_rest_poll(self):

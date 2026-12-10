@@ -13,6 +13,7 @@ Handles time-series storage for:
 
 import logging
 import sqlite3
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -110,16 +111,30 @@ class DataAccumulator:
     def __init__(self, db_path: str | None = None):
         self.db_path = Path(db_path or settings.db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn: sqlite3.Connection | None = None
+        # One connection per thread: FastAPI serves sync dependencies from a
+        # thread pool, a shared connection would be used concurrently.
+        self._local = threading.local()
+        # Registry of every connection created so `close()` can release the
+        # connections opened by the worker threads as well.
+        self._connections: list[sqlite3.Connection] = []
+        self._connections_lock = threading.Lock()
+        # Bumped by `close()`: a thread whose connection was released opens a
+        # fresh one instead of reusing the closed handle.
+        self._generation = 0
         self._init_db()
 
     def _get_conn(self) -> sqlite3.Connection:
-        """Get or create database connection."""
-        if self._conn is None:
-            self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
-            self._conn.execute("PRAGMA journal_mode=WAL")
-            self._conn.execute("PRAGMA synchronous=NORMAL")
-        return self._conn
+        """Get or create the database connection of the current thread."""
+        conn = getattr(self._local, "conn", None)
+        if conn is None or getattr(self._local, "generation", -1) != self._generation:
+            conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA synchronous=NORMAL")
+            self._local.conn = conn
+            self._local.generation = self._generation
+            with self._connections_lock:
+                self._connections.append(conn)
+        return conn
 
     def _init_db(self):
         """Initialize database tables (and migrate outdated ones)."""
@@ -283,9 +298,16 @@ class DataAccumulator:
         """)
 
     def store_klines(self, symbol: str, interval: str, kline_data: list[dict]):
-        """Store kline/candlestick data."""
+        """Store kline/candlestick data.
+
+        Accepts the raw Binance REST kline list:
+        [openTime, open, high, low, close, volume, closeTime, quoteAssetVolume,
+         trades, takerBuyBase, takerBuyQuote, ignore]
+        """
         conn = self._get_conn()
+        now_ms = int(datetime.utcnow().timestamp() * 1000)
         for kline in kline_data:
+            close_time = int(kline[6]) if len(kline) > 6 else now_ms
             conn.execute("""
                 INSERT OR REPLACE INTO klines
                 (symbol, interval, open_time, open, high, low, close, volume,
@@ -300,9 +322,9 @@ class DataAccumulator:
                 float(kline[3]),  # low
                 float(kline[4]),  # close
                 float(kline[5]),  # volume
-                float(kline[6]),  # quote_volume
-                int(kline[8]),  # trades_count
-                int(kline[9])   # is_closed
+                float(kline[7]) if len(kline) > 7 else 0.0,  # quote_volume
+                int(kline[8]) if len(kline) > 8 else 0,  # trades_count
+                1 if close_time <= now_ms else 0,  # is_closed
             ))
         conn.commit()
 
@@ -522,8 +544,14 @@ class DataAccumulator:
         return result
 
     def close(self):
-        """Close database connection."""
-        if self._conn:
-            self._conn.close()
-            self._conn = None
-        logger.info("Database connection closed")
+        """Close every database connection opened by this accumulator."""
+        with self._connections_lock:
+            connections = list(self._connections)
+            self._connections.clear()
+            self._generation += 1
+        for conn in connections:
+            try:
+                conn.close()
+            except sqlite3.Error as e:  # pragma: no cover - best effort cleanup
+                logger.warning("failed to close database connection: %s", e)
+        logger.info("Database connections closed (%d)", len(connections))

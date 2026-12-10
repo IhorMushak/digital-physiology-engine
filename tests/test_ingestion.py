@@ -1,7 +1,11 @@
 
 """Tests for DataAccumulator ingestion."""
 
+import sqlite3
+import threading
 import time
+
+import pytest
 
 from dpe.ingestion.accumulator import DataAccumulator
 
@@ -10,12 +14,20 @@ class TestDataAccumulator:
     def test_store_and_get_klines(self, tmp_path):
         acc = DataAccumulator(db_path=str(tmp_path / "test.db"))
         now = int(time.time() * 1000)
-        kline = [now, "100.0", "110.0", "90.0", "105.0", "1000.0", "105000.0", "ignore", 10, 1]
+        # Binance REST kline: openTime, open, high, low, close, volume,
+        # closeTime, quoteAssetVolume, trades, takerBuyBase, takerBuyQuote, ignore
+        kline = [
+            now, "100.0", "110.0", "90.0", "105.0", "1000.0",
+            now + 59_999, "105000.0", 10, "500.0", "52500.0", "0",
+        ]
         acc.store_klines("btcusdt", "1m", [kline])
         result = acc.get_recent_klines("btcusdt", "1m", hours=1)
         assert len(result) == 1
         assert result[0]["open"] == 100.0
         assert result[0]["close"] == 105.0
+        # quote volume comes from index 7 (index 6 is the close time)
+        assert result[0]["quote_volume"] == 105000.0
+        assert result[0]["trades_count"] == 10
         assert result[0]["symbol"] if "symbol" in result[0] else True
         acc.close()
 
@@ -23,7 +35,10 @@ class TestDataAccumulator:
         acc = DataAccumulator(db_path=str(tmp_path / "test.db"))
         now = int(time.time() * 1000)
         klines = [
-            [now + i * 60000, "100", "101", "99", "100", "10", "1000", "0", 5, 1]
+            [
+                now + i * 60000, "100", "101", "99", "100", "10",
+                now + i * 60000 + 59_999, "1000", 5, "0", "0", "0",
+            ]
             for i in range(5)
         ]
         acc.store_klines("ethusdt", "1m", klines)
@@ -34,7 +49,10 @@ class TestDataAccumulator:
     def test_klines_filter_by_symbol(self, tmp_path):
         acc = DataAccumulator(db_path=str(tmp_path / "test.db"))
         now = int(time.time() * 1000)
-        kline = [now, "100", "110", "90", "105", "1000", "105000", "0", 10, 1]
+        kline = [
+            now, "100", "110", "90", "105", "1000",
+            now + 59_999, "105000", 10, "0", "0", "0",
+        ]
         acc.store_klines("btcusdt", "1m", [kline])
         acc.store_klines("ethusdt", "1m", [kline])
         btc = acc.get_recent_klines("btcusdt", "1m", hours=1)
@@ -168,7 +186,10 @@ class TestDataAccumulator:
         acc1 = DataAccumulator(db_path=str(tmp_path / "a.db"))
         acc2 = DataAccumulator(db_path=str(tmp_path / "b.db"))
         now = int(time.time() * 1000)
-        kline = [now, "100", "110", "90", "105", "1000", "105000", "0", 10, 1]
+        kline = [
+            now, "100", "110", "90", "105", "1000",
+            now + 59_999, "105000", 10, "0", "0", "0",
+        ]
         acc1.store_klines("btcusdt", "1m", [kline])
         assert len(acc1.get_recent_klines("btcusdt", "1m", hours=1)) == 1
         assert len(acc2.get_recent_klines("btcusdt", "1m", hours=1)) == 0
@@ -182,4 +203,73 @@ class TestDataAccumulator:
         assert acc.get_vital_signs_history(hours=1) == []
         assert acc.get_state_history(hours=1) == []
         assert acc.get_fear_greed_history(hours=24) == []
+        acc.close()
+
+    def test_connections_are_thread_local(self, tmp_path):
+        """Every thread gets its own SQLite connection."""
+        acc = DataAccumulator(db_path=str(tmp_path / "threads.db"))
+        main_conn = acc._get_conn()
+        other: list = []
+
+        def worker():
+            other.append(acc._get_conn())
+            acc.store_klines(
+                "btcusdt",
+                "1m",
+                [[
+                    int(time.time() * 1000), "100", "110", "90", "105", "1000",
+                    int(time.time() * 1000) + 59_999, "105000", 10, "0", "0", "0",
+                ]],
+            )
+
+        thread = threading.Thread(target=worker)
+        thread.start()
+        thread.join()
+
+        assert other and other[0] is not main_conn
+        # The data written by the worker thread is visible to the main thread.
+        assert len(acc.get_recent_klines("btcusdt", "1m", hours=1)) == 1
+        acc.close()
+
+    def test_close_releases_worker_thread_connections(self, tmp_path):
+        """close() must release the connections opened in the worker threads."""
+        acc = DataAccumulator(db_path=str(tmp_path / "close.db"))
+        opened: list = []
+
+        def worker():
+            opened.append(acc._get_conn())
+
+        thread = threading.Thread(target=worker)
+        thread.start()
+        thread.join()
+
+        assert len(opened) == 1
+        acc.close()
+        with pytest.raises(sqlite3.ProgrammingError):
+            opened[0].execute("SELECT 1")
+
+    def test_connection_is_reopened_after_close(self, tmp_path):
+        """A thread that used the accumulator before `close()` keeps working."""
+        acc = DataAccumulator(db_path=str(tmp_path / "reopen.db"))
+        results: list = []
+
+        def worker():
+            acc._get_conn()
+            acc.close()
+            # The closed connection must not be reused.
+            acc.store_klines(
+                "btcusdt",
+                "1m",
+                [[
+                    int(time.time() * 1000), "100", "110", "90", "105", "1000",
+                    int(time.time() * 1000) + 59_999, "105000", 10, "0", "0", "0",
+                ]],
+            )
+            results.append(len(acc.get_recent_klines("btcusdt", "1m", hours=1)))
+
+        thread = threading.Thread(target=worker)
+        thread.start()
+        thread.join()
+
+        assert results == [1]
         acc.close()

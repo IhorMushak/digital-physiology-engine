@@ -170,14 +170,37 @@ async def _fetch_live_snapshot(symbol: str = "BTCUSDT"):
 # Background ingestion task handle
 _background_task: asyncio.Task | None = None
 
+# Cache for the live Binance snapshot: /vital_signs is polled by the dashboard
+# every few seconds, without a cache every poll triggered 5 REST calls.
+_LIVE_SNAPSHOT_TTL_SECONDS = max(1.0, float(settings.vital_signs.update_interval))
+_live_snapshot_cache: dict = {}
+_live_snapshot_cache_at: float = 0.0
+_live_snapshot_lock = asyncio.Lock()
+
+
+async def _fetch_live_snapshot_cached(symbol: str = "BTCUSDT") -> dict:
+    """Return the live snapshot, refetching it at most every TTL seconds."""
+    global _live_snapshot_cache, _live_snapshot_cache_at
+
+    now = time.monotonic()
+    if _live_snapshot_cache and (now - _live_snapshot_cache_at) < _LIVE_SNAPSHOT_TTL_SECONDS:
+        return _live_snapshot_cache
+
+    async with _live_snapshot_lock:
+        now = time.monotonic()
+        if _live_snapshot_cache and (now - _live_snapshot_cache_at) < _LIVE_SNAPSHOT_TTL_SECONDS:
+            return _live_snapshot_cache
+        data = await _fetch_live_snapshot(symbol)
+        _live_snapshot_cache = data
+        _live_snapshot_cache_at = time.monotonic()
+        return data
+
+
 async def _background_ingestion_loop():
-    """Periodically fetch live Binance and update last_vital_signs cache for real mode."""
+    """Periodically refresh the cached live Binance snapshot."""
     while True:
         try:
-            snap = await _fetch_live_snapshot()
-            # If we have live klines, compute volatility directly to warm cache
-            # The next GET /vital_signs will use accumulator fallback -> live fetch anyway,
-            # but we keep loop as heartbeat for WS
+            await _fetch_live_snapshot_cached()
             await asyncio.sleep(15)
         except asyncio.CancelledError:
             break
@@ -199,6 +222,7 @@ async def lifespan(app: FastAPI):
             await _background_task
         except asyncio.CancelledError:
             pass
+    _close_accumulator()
     logger.info("Background ingestion stopped")
 
 # Create FastAPI app
@@ -226,8 +250,30 @@ if _STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
 
 # Dependency: get accumulator
+_accumulator: DataAccumulator | None = None
+
+
 def get_accumulator() -> DataAccumulator:
-    return DataAccumulator(db_path=settings.db_path)
+    """Return the shared accumulator (one SQLite connection per thread).
+
+    A new accumulator per request used to leak a SQLite connection on every
+    call, so the instance is created once and closed on shutdown.
+    """
+    global _accumulator
+    if _accumulator is None:
+        _accumulator = DataAccumulator(db_path=settings.db_path)
+    return _accumulator
+
+
+def _close_accumulator() -> None:
+    """Close the shared accumulator (called on application shutdown)."""
+    global _accumulator
+    if _accumulator is not None:
+        try:
+            _accumulator.close()
+        except Exception as e:  # pragma: no cover - best effort cleanup
+            logger.warning("failed to close accumulator: %s", e)
+        _accumulator = None
 
 
 # ── Models ──────────────────────────────────────────────────────────────────
@@ -328,7 +374,7 @@ async def get_vital_signs(accumulator: DataAccumulator = Depends(get_accumulator
     live_snapshot: dict = {}
     if not recent_klines or len(recent_klines) < 5:
         try:
-            live_snapshot = await _fetch_live_snapshot()
+            live_snapshot = await _fetch_live_snapshot_cached()
             if live_snapshot.get("klines"):
                 recent_klines = live_snapshot["klines"]
                 logger.info(f"Real mode: using live klines {len(recent_klines)} candles BTCUSDT")
@@ -414,6 +460,8 @@ async def get_vital_signs(accumulator: DataAccumulator = Depends(get_accumulator
         activity = calculate_activity_vital_sign(
             recent_trades=liquidations,
             recent_klines=recent_klines,
+            accumulator=accumulator,
+            ticker=live_snapshot.get("ticker"),
         )
     except Exception as e:
         logger.warning(f"activity calc failed: {e}")
@@ -700,6 +748,40 @@ async def get_tickers():
     return out
 
 
+def _build_causal_history(accumulator: DataAccumulator) -> tuple[dict, list[float]]:
+    """Build aligned vital-sign series and their timestamps from the history.
+
+    The series are sorted oldest first and the matching Unix-ms timestamps are
+    returned, so the causal graph can work with real time windows and lags
+    instead of sample indexes.
+    """
+    hd: dict = {
+        "liquidity": [],
+        "volatility": [],
+        "stress": [],
+        "leverage": [],
+        "fear": [],
+        "activity": [],
+    }
+    hist: list[dict] = []
+    try:
+        hist = accumulator.get_vital_signs_history(hours=1)
+    except Exception as e:
+        logger.warning(f"causal history fetch failed: {e}")
+        hist = []
+
+    timestamps: list[float] = []
+    for p in sorted(hist, key=lambda x: x.get("timestamp", 0)):
+        hd["liquidity"].append(float(p.get("liquidity_score", 50)))
+        hd["volatility"].append(float(p.get("volatility_score", 50)))
+        hd["stress"].append(float(p.get("stress_score", 50)))
+        hd["leverage"].append(float(p.get("leverage_score", 50)))
+        hd["fear"].append(float(p.get("fear_score", 50)))
+        hd["activity"].append(float(p.get("activity_score", 50)))
+        timestamps.append(float(p.get("timestamp", 0)))
+    return hd, timestamps
+
+
 @app.get("/narrative", response_model=NarrativeOutput)
 async def get_narrative(accumulator: DataAccumulator = Depends(get_accumulator)):
     """Generate narrative from current snapshot (last_vital_signs). Public, no auth. Always 200 or 500 fallback handled."""
@@ -754,19 +836,10 @@ async def get_narrative(accumulator: DataAccumulator = Depends(get_accumulator))
         causal_edges = None
         if calculate_causal_edges is not None:
             try:
-                hist = accumulator.get_vital_signs_history(hours=1)
-                if hist:
-                    hd: dict = {"liquidity": [], "volatility": [], "stress": [], "leverage": [], "fear": [], "activity": []}
-                    for p in sorted(hist, key=lambda x: x.get("timestamp", 0)):
-                        hd["liquidity"].append(float(p.get("liquidity_score", 50)))
-                        hd["volatility"].append(float(p.get("volatility_score", 50)))
-                        hd["stress"].append(float(p.get("stress_score", 50)))
-                        hd["leverage"].append(float(p.get("leverage_score", 50)))
-                        hd["fear"].append(float(p.get("fear_score", 50)))
-                        hd["activity"].append(float(p.get("activity_score", 50)))
-                    causal_edges = calculate_causal_edges(hd, window_seconds=300)
-                else:
-                    causal_edges = []
+                hd, hist_ts = _build_causal_history(accumulator)
+                causal_edges = calculate_causal_edges(
+                    hd, window_seconds=300, timestamps=hist_ts
+                )
             except Exception as e:
                 logger.debug(f"narrative causal edges failed: {e}")
                 causal_edges = None
@@ -802,27 +875,12 @@ async def get_causal_graph(accumulator: DataAccumulator = Depends(get_accumulato
     try:
         if calculate_causal_edges is None:
             return CausalGraphSnapshot(edges=[], strongest_causes=[], timestamp=time.time()*1000)
-        hist = []
-        try:
-            hist = accumulator.get_vital_signs_history(hours=1)
-        except Exception as e:
-            logger.warning(f"causal_graph history fetch failed: {e}")
-            hist = []
-        hd: dict = {"liquidity": [], "volatility": [], "stress": [], "leverage": [], "fear": [], "activity": []}
-        try:
-            for p in sorted(hist, key=lambda x: x.get("timestamp", 0)):
-                hd["liquidity"].append(float(p.get("liquidity_score", 50)))
-                hd["volatility"].append(float(p.get("volatility_score", 50)))
-                hd["stress"].append(float(p.get("stress_score", 50)))
-                hd["leverage"].append(float(p.get("leverage_score", 50)))
-                hd["fear"].append(float(p.get("fear_score", 50)))
-                hd["activity"].append(float(p.get("activity_score", 50)))
-        except Exception:
-            pass
-        # if not enough history, pass empty -> will return empty edges (filtered)
+        hd, hist_ts = _build_causal_history(accumulator)
         edges = []
         try:
-            edges = calculate_causal_edges(hd, window_seconds=300)
+            edges = calculate_causal_edges(
+                hd, window_seconds=300, timestamps=hist_ts
+            )
         except Exception as e:
             logger.warning(f"calculate_causal_edges failed: {e}")
             edges = []

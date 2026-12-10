@@ -249,10 +249,116 @@ class TestActivity:
     def test_with_klines_list_format(self):
         from dpe.vital_signs.activity import calculate_activity_vital_sign
 
-        # list format: index 6 is quote_volume
-        kline = [0, "100", "101", "99", "100", "10", "5000000", "0", 10, 1]
+        # Binance REST list format: index 7 is quoteAssetVolume, index 8 trades
+        kline = [
+            0, "100", "101", "99", "100", "10",
+            59_999, "5000000", 1200, "0", "0", "0",
+        ]
         result = calculate_activity_vital_sign(recent_trades=[], recent_klines=[kline])
         assert result.score >= 0
+        assert result.components["quote_volume"] == 5_000_000
+        assert result.components["trade_count"] == 1200
+
+    def test_quote_volume_not_taken_from_close_time(self):
+        """Index 6 is the close time - using it as volume pinned the score at 100."""
+        from dpe.vital_signs.activity import calculate_activity_vital_sign
+
+        klines = [
+            [
+                1_700_000_000_000 + i * 60_000, "100", "101", "99", "100", "10",
+                1_700_000_000_000 + i * 60_000 + 59_999,  # close time (huge)
+                "1000000",  # quoteAssetVolume
+                1000,       # trades
+                "0", "0", "0",
+            ]
+            for i in range(20)
+        ]
+        result = calculate_activity_vital_sign(recent_trades=[], recent_klines=klines)
+        # Baseline is the median of the own history -> the score stays neutral.
+        assert 40 <= result.score <= 60
+        assert result.components["quote_volume_per_min"] == 1_000_000
+
+    def test_score_tracks_activity_against_baseline(self):
+        from dpe.vital_signs.activity import calculate_activity_vital_sign
+
+        base = [
+            [
+                1_700_000_000_000 + i * 60_000, "100", "101", "99", "100", "10",
+                1_700_000_000_000 + i * 60_000 + 59_999, "1000000", 1000, "0", "0", "0",
+            ]
+            for i in range(15)
+        ]
+        # The last 5 candles are 4x busier than the baseline.
+        hot = [
+            [
+                1_700_000_000_000 + (15 + i) * 60_000, "100", "101", "99", "100", "10",
+                1_700_000_000_000 + (15 + i) * 60_000 + 59_999, "4000000", 4000, "0", "0", "0",
+            ]
+            for i in range(5)
+        ]
+        result = calculate_activity_vital_sign(recent_trades=[], recent_klines=base + hot)
+        # 4x the baseline -> 50 + 25 * log2(4) = 100 points per component
+        assert result.metadata["volume_ratio"] == 4.0
+        assert result.metadata["trade_ratio"] == 4.0
+        assert result.score == 90  # 50 + 50 * 0.4 + 50 * 0.4
+        assert result.label == "Very High"
+
+    def test_ticker_used_as_baseline_when_history_is_short(self):
+        from dpe.vital_signs.activity import calculate_activity_vital_sign
+
+        kline = [
+            1_700_000_000_000, "100", "101", "99", "100", "10",
+            1_700_000_000_000 + 59_999, "1000000", 1000, "0", "0", "0",
+        ]
+        # 24h ticker: 1.44e9 quote volume and 1.44e6 trades -> 1M / 1000 per minute
+        result = calculate_activity_vital_sign(
+            recent_trades=[],
+            recent_klines=[kline],
+            ticker={"quoteVolume": 1_440_000_000.0, "count": 1_440_000},
+        )
+        assert result.components["baseline_quote_volume_per_min"] == 1_000_000.0
+        assert result.components["baseline_trades_per_min"] == 1_000.0
+        assert result.metadata["volume_ratio"] == 1.0
+        assert result.metadata["trade_ratio"] == 1.0
+        assert result.score == 50  # the market is exactly at its baseline
+
+    def test_no_baseline_keeps_neutral_score(self):
+        from dpe.vital_signs.activity import calculate_activity_vital_sign
+
+        kline = [
+            1_700_000_000_000, "100", "101", "99", "100", "10",
+            1_700_000_000_000 + 59_999, "1000000", 1000, "0", "0", "0",
+        ]
+        result = calculate_activity_vital_sign(recent_trades=[], recent_klines=[kline])
+        assert result.metadata["volume_ratio"] is None
+        assert result.metadata["trade_ratio"] is None
+        assert result.score == 50
+
+    def test_candles_are_sorted_by_open_time(self):
+        from dpe.vital_signs.activity import calculate_activity_vital_sign
+
+        base = [
+            {
+                "open_time": 1_700_000_000_000 + i * 60_000,
+                "quote_volume": 1_000_000.0,
+                "trades_count": 1000,
+            }
+            for i in range(15)
+        ]
+        hot = [
+            {
+                "open_time": 1_700_000_000_000 + (15 + i) * 60_000,
+                "quote_volume": 4_000_000.0,
+                "trades_count": 4000,
+            }
+            for i in range(5)
+        ]
+        # The accumulator returns the newest candle first.
+        result = calculate_activity_vital_sign(
+            recent_trades=[], recent_klines=list(reversed(hot + base))
+        )
+        assert result.metadata["volume_ratio"] == 4.0
+        assert result.score == 90
 
     def test_whale_bonus(self):
         from dpe.vital_signs.activity import calculate_activity_vital_sign

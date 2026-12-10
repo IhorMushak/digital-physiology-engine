@@ -156,3 +156,69 @@ def test_alerts_filter_severity(client):
 def test_404_not_found(client):
     resp = client.get("/nonexistent")
     assert resp.status_code == 404
+
+
+def test_get_accumulator_is_a_singleton(tmp_path, monkeypatch):
+    """The dependency must reuse one accumulator instead of opening a new
+    SQLite connection on every request."""
+    monkeypatch.setattr(api_main.settings, "db_path", str(tmp_path / "singleton.db"))
+    api_main._accumulator = None
+    try:
+        first = api_main.get_accumulator()
+        second = api_main.get_accumulator()
+        assert first is second
+    finally:
+        api_main._close_accumulator()
+    assert api_main._accumulator is None
+
+
+async def test_live_snapshot_is_cached(monkeypatch):
+    """The dashboard polls /vital_signs every few seconds - the live Binance
+    snapshot must not be fetched again within the cache TTL."""
+    calls: list[str] = []
+
+    async def fake_fetch(symbol: str = "BTCUSDT") -> dict:
+        calls.append(symbol)
+        return {"klines": [], "ticker": {"quoteVolume": 1.0, "count": 1}}
+
+    monkeypatch.setattr(api_main, "_fetch_live_snapshot", fake_fetch)
+    monkeypatch.setattr(api_main, "_LIVE_SNAPSHOT_TTL_SECONDS", 60.0)
+    api_main._live_snapshot_cache = {}
+    api_main._live_snapshot_cache_at = 0.0
+
+    first = await api_main._fetch_live_snapshot_cached()
+    second = await api_main._fetch_live_snapshot_cached()
+
+    assert first is second
+    assert len(calls) == 1
+
+
+async def test_live_snapshot_cache_expires(monkeypatch):
+    calls: list[str] = []
+
+    async def fake_fetch(symbol: str = "BTCUSDT") -> dict:
+        calls.append(symbol)
+        return {"klines": [], "ticker": {"quoteVolume": 1.0, "count": 1}}
+
+    monkeypatch.setattr(api_main, "_fetch_live_snapshot", fake_fetch)
+    monkeypatch.setattr(api_main, "_LIVE_SNAPSHOT_TTL_SECONDS", 0.0)
+    api_main._live_snapshot_cache = {}
+    api_main._live_snapshot_cache_at = 0.0
+
+    await api_main._fetch_live_snapshot_cached()
+    await api_main._fetch_live_snapshot_cached()
+
+    assert len(calls) == 2
+
+
+def test_pipeline_accumulator_is_lazy():
+    """Importing the ingestion module must not open a database connection."""
+    from dpe.ingestion.pipeline import pipeline
+
+    assert pipeline._accumulator is None
+    acc = pipeline.accumulator
+    try:
+        assert pipeline.accumulator is acc
+    finally:
+        pipeline._accumulator = None
+        acc.close()
