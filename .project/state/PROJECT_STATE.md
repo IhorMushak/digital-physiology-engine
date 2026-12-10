@@ -3,7 +3,8 @@
 ## Last Updated: 2026-12-10T05:18:00Z
 
 ## Current Phase
-Post-review hardening — P0/P1/P2 завершено, проєкт готовий до експлуатації в dev-режимі.
+Post-review hardening + soft monetization (P0/P1/P2 завершено, додано opt-in механізм
+підтримки). Проєкт готовий до експлуатації в dev-режимі.
 
 ## Completed Tasks
 | # | Task | Agent | Status | Files Changed / Evidence |
@@ -25,6 +26,7 @@ Post-review hardening — P0/P1/P2 завершено, проєкт готови
 | 15 | **P2-D** — mypy strict clean | Engineering | done | `333c65d` — mypy 158 → 0; 3 дефекти виправлено, +4 регресійних тести |
 | 16 | **P2-E** — CI pipeline | DevOps | done | `84d4f1b` — `.github/workflows/ci.yml` (quality + docker smoke) |
 | 17 | **P2-F** — documentation sync | Engineering | done | README.md, docs/GUIDE.md, .project/state/PROJECT_STATE.md, Makefile, config/settings.yaml |
+| 18 | **P3** — м'яка монетизація: MIT + opt-in `/support` | Engineering | done | `LICENSE` (MIT), `GET /support`, футер дашборду (i18n uk/en), `.env.example`, README §10, GUIDE §5.7, +5 тестів |
 
 ## In Progress
 (none)
@@ -32,12 +34,15 @@ Post-review hardening — P0/P1/P2 завершено, проєкт готови
 ## Pending Tasks
 | # | Task | Owner | Dependencies |
 |---|------|-------|--------------|
-| 1 | Rate limiting на REST/WebSocket | Backend | перед production |
-| 2 | Dashboard/API auth (зараз публічні) | Backend | перед production |
-| 3 | Secrets rotation для webhook URL | DevOps | перед production |
-| 4 | TLS termination (HTTPS перед публікацією) | DevOps | перед production |
-| 5 | PostgreSQL/TimescaleDB замість SQLite | Backend | scale phase |
-| 6 | Розширення підсистем (macro/micro organism) | Architecture | post-MVP |
+| 1 | Опублікувати репозиторій (GitHub) + створити Ko-fi/BTC-адресу, підставити в `DPE_SPONSOR_*` | Founder | після публікації — блокери для будь-якої донат-монетизації |
+| 2 | Публічний hosted-інстанс + Telegram-канал (тижневий дайджест стану) | Founder | п.1 — без трафіку донати не працюють |
+| 3 | Rate limiting на REST/WebSocket | Backend | перед production |
+| 4 | Dashboard/API auth (зараз публічні) | Backend | перед production |
+| 5 | Secrets rotation для webhook URL | DevOps | перед production |
+| 6 | TLS termination (HTTPS перед публікацією) | DevOps | перед production |
+| 7 | PostgreSQL/TimescaleDB замість SQLite | Backend | scale phase |
+| 8 | Pro-рівень (L3): API-токени, історія, більше символів | Backend | після підтвердження попиту |
+| 9 | Розширення підсистем (macro/micro organism) | Architecture | post-MVP |
 
 ## Decisions
 | # | Decision | Rationale |
@@ -56,6 +61,7 @@ Post-review hardening — P0/P1/P2 завершено, проєкт готови
 | 12 | Causal graph: реальне часове вікно й реальні лаги, `min_samples=10`, `min_abs_correlation=0.3` | Не показати кореляцію, вираховану з «псевдочасу» |
 | 13 | `mypy --strict` залишається strict; виправлення — анотаціями, не послабленням конфігу | Типова дисципліна — не декоративна |
 | 14 | CI: два job-и — `quality` (pytest + ruff + ruff format + mypy) та `docker` (build + `/health` smoke) | Раннє виявлення регресій та зламаного образу |
+| 15 | Ліцензія MIT + підтримка лише через opt-in змінні (`DPE_SPONSOR_*`, `DPE_CRYPTO_ADDRESS`) | Донати не мають блокувати ядро; self-host не показує нікого; посилання валідуються на сервері |
 
 ## Verification Evidence
 | Check | Result |
@@ -72,9 +78,10 @@ Post-review hardening — P0/P1/P2 завершено, проєкт готови
 | `POST /alerts/test` | 200, severity INFO, title з drivers |
 
 ## Metrics
-- Commits: 7 (P0 + P1-A + P1-B + P2-C + P2-D + P2-E + P2-F)
-- Tests: 184 (було 122 на початку рев'ю; +62 регресійних)
+- Commits: 8 (P0 + P1-A + P1-B + P2-C + P2-D + P2-E + P2-F + P3)
+- Tests: 189 (було 122 на початку рев'ю; +67 регресійних)
 - ruff findings: 142 → 0
 - mypy findings (strict): 158 → 0
-- REST endpoints: 11 + 1 WebSocket
+- REST endpoints: 12 + 1 WebSocket
 - Python files audited: 25
+- License: MIT (з 2026-12-10)

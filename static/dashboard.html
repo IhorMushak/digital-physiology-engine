@@ -198,6 +198,9 @@
             <span data-i18n="footer_ws">WS</span> <span id="ws-status" class="badge bg-secondary">connecting</span> • <span data-i18n="footer_rest">REST fallback кожні 3с</span> • <span data-i18n="footer_api">API:</span>
             <a href="/health">/health</a> <a href="/vital_signs">/vital_signs</a> <a href="/state">/state</a> <a href="/narrative">/narrative</a> <a href="/alerts?limit=5">/alerts</a> <a href="/causal_graph">/causal_graph</a> <a href="/symbols">/symbols</a> <a href="/tickers">/tickers</a>
         </p>
+        <!-- Support links are opt-in: rendered only when GET /support returns
+             a configured sponsor_url. Hidden by default for self-hosted setups. -->
+        <p class="text-center small text-muted mt-1" id="support-links" style="display:none;"></p>
     </div>
 
     <script>
@@ -266,6 +269,8 @@
                 footer_ws: "WS",
                 footer_rest: "REST fallback кожні 3с",
                 footer_api: "API:",
+                support_label: "Підтримати проєкт",
+                support_crypto: "BTC/USDT:",
                 state_HEALTHY: "ЗДОРОВИЙ",
                 state_TENSION: "НАПРУГА",
                 state_STRESS: "СТРЕС",
@@ -360,6 +365,8 @@
                 footer_ws: "WS",
                 footer_rest: "REST fallback every 3s",
                 footer_api: "API:",
+                support_label: "Support the project",
+                support_crypto: "BTC/USDT:",
                 state_HEALTHY: "HEALTHY",
                 state_TENSION: "TENSION",
                 state_STRESS: "STRESS",
@@ -730,6 +737,48 @@
             }catch(e){ console.warn('fetchCausal failed',e); const el=document.getElementById('causal-edges'); if(el) el.textContent=t('causal_error')+' — fallback ok.'; const b=document.getElementById('causal-status'); if(b){ b.textContent=t('causal_error'); b.className='badge bg-danger'; } }
         }
 
+        // ===== Support links (opt-in) =====
+        // GET /support returns empty strings unless the deployment explicitly
+        // configured them, so a self-hosted instance shows nothing at all.
+        // The links are built with DOM APIs (no innerHTML), so a configured
+        // value can never inject markup into the page.
+        let supportInfo = null;
+        function renderSupport(){
+            const el = document.getElementById('support-links');
+            if(!el) return;
+            el.innerHTML = '';
+            const s = supportInfo;
+            if(!s){ el.style.display='none'; return; }
+            const parts = [];
+            if(s.sponsor_url){
+                const a = document.createElement('a');
+                a.href = s.sponsor_url;
+                a.target = '_blank';
+                a.rel = 'noopener noreferrer';
+                a.textContent = s.sponsor_label || t('support_label');
+                parts.push(a);
+            }
+            if(s.crypto_address){
+                const span = document.createElement('span');
+                span.textContent = t('support_crypto') + ' ' + s.crypto_address;
+                parts.push(span);
+            }
+            if(!parts.length){ el.style.display='none'; return; }
+            parts.forEach((node, i)=>{
+                if(i) el.appendChild(document.createTextNode(' • '));
+                el.appendChild(node);
+            });
+            el.style.display='';
+        }
+        async function loadSupport(){
+            try{
+                const r = await fetch('/support');
+                if(!r.ok) return;
+                supportInfo = await r.json();
+                renderSupport();
+            }catch(e){ console.debug('support links unavailable', e); }
+        }
+
         async function fetchVital(){
             try{
                 const rv = await fetch('/vital_signs'); if(!rv.ok) throw new Error(rv.status);
@@ -799,11 +848,13 @@
             currentLang = e.target.value;
             localStorage.setItem('lang', currentLang);
             applyI18n();
+            renderSupport();
         });
         applyI18n();
 
         // Init: load history to survive refresh, then WS + REST polling every 3s
         loadHistory();
+        loadSupport();
         connectWS();
         fetchVital();
         fetchNarrative(); fetchAlerts(); fetchSymbolsPanel(); fetchCausal();

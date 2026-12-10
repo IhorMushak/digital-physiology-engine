@@ -761,6 +761,43 @@ async def get_symbols() -> SymbolsResponse:
     )
 
 
+def _safe_sponsor_url(url: str) -> str:
+    """Return the sponsor link only when it is a plain http(s) URL.
+
+    The value comes from the operator's own environment, but a misconfigured
+    variable must not be able to turn the dashboard into a script vector.
+    """
+    value = (url or "").strip()
+    if value.startswith("https://") or value.startswith("http://"):
+        return value
+    return ""
+
+
+def _safe_crypto_address(address: str) -> str:
+    """Return the donation address only when it looks like a plain address."""
+    value = (address or "").strip()
+    if not value or len(value) > 100:
+        return ""
+    if not all(ch.isalnum() or ch in " -_:" for ch in value):
+        return ""
+    return value
+
+
+@app.get("/support")
+async def get_support() -> dict[str, Any]:
+    """Links for voluntary support (donations).
+
+    Opt-in: every field is empty unless the deployment sets it explicitly
+    (`DPE_SPONSOR_URL`, `DPE_SPONSOR_LABEL`, `DPE_CRYPTO_ADDRESS`), so a
+    self-hosted instance exposes nothing and the dashboard shows no link.
+    """
+    return {
+        "sponsor_url": _safe_sponsor_url(settings.sponsor_url),
+        "sponsor_label": settings.sponsor_label.strip(),
+        "crypto_address": _safe_crypto_address(settings.crypto_address),
+    }
+
+
 @app.get("/tickers")
 async def get_tickers() -> dict[str, Any]:
     """Multi-symbol live tickers for BTC/ETH/SOL via Binance (public, no auth)."""

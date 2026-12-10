@@ -245,6 +245,10 @@ curl -s $BASE/causal_graph | jq
 curl -s "$BASE/vital_signs/history?hours=1" | jq
 curl -s "$BASE/state/history?hours=1" | jq
 
+# 6f. Support — посилання на добровільну підтримку (порожні, якщо не налаштовано)
+curl -s $BASE/support | jq
+# { "sponsor_url": "", "sponsor_label": "", "crypto_address": "" }
+
 # 7. POST test alert — створює alert і кладе в історію
 curl -s -X POST $BASE/alerts/test | jq
 # {
@@ -282,7 +286,7 @@ npx wscat -c ws://localhost:8014/ws/vital_signs
 
 **Verbose перевірка статус-кодів:**
 ```bash
-for path in /health /symbols /vital_signs /state "/alerts?limit=5" /tickers /narrative /causal_graph "/vital_signs/history?hours=1" "/state/history?hours=1" /; do
+for path in /health /symbols /vital_signs /state "/alerts?limit=5" /tickers /narrative /causal_graph "/vital_signs/history?hours=1" "/state/history?hours=1" /support /; do
   echo -n "GET $path: "
   curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8014$path
 done
@@ -414,6 +418,33 @@ DPE_CORS_ORIGINS='["https://dashboard.example.com"]'
 ```
 
 Порожнє значення = middleware не додається (safe default).
+
+### 5.7 Підтримка проєкту (donations)
+
+Проєкт MIT-ліцензований, без paywall. Посилання на підтримку — **opt-in**: за замовчуванням
+футер дашборду порожній, а `GET /support` повертає порожні значення.
+
+```bash
+# .env
+DPE_SPONSOR_URL=https://ko-fi.com/your-handle
+DPE_SPONSOR_LABEL=Підтримати проєкт     # опціонально (є локалізований дефолт)
+DPE_CRYPTO_ADDRESS=bc1q...               # опціонально, BTC/USDT
+```
+
+Після перезапуску футер дашборду показуватиме посилання (з QR-free крипто-адресою поруч),
+а `GET /support` повертатиме:
+
+```json
+{
+  "sponsor_url": "https://ko-fi.com/your-handle",
+  "sponsor_label": "Підтримати проєкт",
+  "crypto_address": "bc1q..."
+}
+```
+
+Валідація на сервері: `sponsor_url` приймається лише зі схемою `http://` / `https://`,
+`crypto_address` — лише з безпечних символів. Значення рендеряться через DOM API,
+без `innerHTML`.
 
 ---
 
@@ -684,7 +715,7 @@ echo 'DPE_CORS_ORIGINS=https://dashboard.example.com' >> .env
 ```bash
 # Швидка перевірка що все 200 (скопіюй цілком)
 BASE=http://localhost:8014
-for p in /health /symbols /vital_signs /state "/alerts?limit=5" /tickers /narrative /causal_graph "/vital_signs/history?hours=1" "/state/history?hours=1" /; do
+for p in /health /symbols /vital_signs /state "/alerts?limit=5" /tickers /narrative /causal_graph "/vital_signs/history?hours=1" "/state/history?hours=1" /support /; do
   printf "GET %-25s " "$p"
   curl -s -o /dev/null -w "%{http_code}\n" "$BASE$p"
 done

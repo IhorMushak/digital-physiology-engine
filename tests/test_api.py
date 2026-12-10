@@ -126,6 +126,56 @@ def test_root_html(client):
     assert "Digital Physiology Engine" in resp.text or "html" in resp.text.lower()
 
 
+def test_support_is_empty_by_default(client, monkeypatch):
+    """Support links are opt-in: a self-hosted instance exposes nothing."""
+    monkeypatch.setattr(api_main.settings, "sponsor_url", "")
+    monkeypatch.setattr(api_main.settings, "sponsor_label", "")
+    monkeypatch.setattr(api_main.settings, "crypto_address", "")
+
+    resp = client.get("/support")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["sponsor_url"] == ""
+    assert data["sponsor_label"] == ""
+    assert data["crypto_address"] == ""
+
+
+def test_support_returns_configured_links(client, monkeypatch):
+    monkeypatch.setattr(api_main.settings, "sponsor_url", "https://ko-fi.com/example")
+    monkeypatch.setattr(api_main.settings, "sponsor_label", "Підтримати")
+    monkeypatch.setattr(api_main.settings, "crypto_address", "bc1qexampleaddress")
+
+    data = client.get("/support").json()
+    assert data["sponsor_url"] == "https://ko-fi.com/example"
+    assert data["sponsor_label"] == "Підтримати"
+    assert data["crypto_address"] == "bc1qexampleaddress"
+
+
+def test_support_rejects_non_http_sponsor_url(client, monkeypatch):
+    """A misconfigured value must not become a script/redirect vector."""
+    monkeypatch.setattr(api_main.settings, "sponsor_url", "javascript:alert(1)")
+    monkeypatch.setattr(api_main.settings, "crypto_address", "")
+
+    data = client.get("/support").json()
+    assert data["sponsor_url"] == ""
+
+
+def test_support_rejects_malformed_crypto_address(client, monkeypatch):
+    monkeypatch.setattr(api_main.settings, "sponsor_url", "")
+    monkeypatch.setattr(api_main.settings, "crypto_address", "<script>alert(1)</script>")
+
+    data = client.get("/support").json()
+    assert data["crypto_address"] == ""
+
+
+def test_dashboard_has_support_placeholder(client):
+    """The footer contains the opt-in container (hidden until configured)."""
+    resp = client.get("/")
+    assert resp.status_code == 200
+    assert 'id="support-links"' in resp.text
+    assert "/support" in resp.text
+
+
 def test_post_alerts_test_requires_api_key_when_configured(client, monkeypatch):
     monkeypatch.setattr(api_main.settings, "api_key", "s3cret")
     resp = client.post("/alerts/test")

@@ -7,6 +7,7 @@
 ![Tests 184 passed](https://img.shields.io/badge/tests-184%20passed-brightgreen)
 ![mypy strict](https://img.shields.io/badge/mypy-strict%20clean-brightgreen)
 ![ruff](https://img.shields.io/badge/ruff-clean-brightgreen)
+![License MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Dashboard LIVE :8014](https://img.shields.io/badge/dashboard-LIVE%20%3A8014-orange)
 
 ---
@@ -210,6 +211,7 @@ npx wscat -c ws://localhost:8014/ws/vital_signs
 | `GET` | `/` | Dashboard HTML (Chart.js) | ні | `text/html` |
 | `GET` | `/health` | Health check | ні | `{status, ws_connected, symbols_monitored, last_vital_signs_update, last_state_check}` |
 | `GET` | `/symbols` | Моніторів символи (10) | ні | `{symbols: string[], count: 10}` |
+| `GET` | `/support` | Посилання на добровільну підтримку (donations) | ні | `{sponsor_url, sponsor_label, crypto_address}` (порожні, якщо не налаштовано) |
 | `GET` | `/vital_signs` | 6 vital signs 0–100 | ні | `{liquidity, volatility, stress, leverage, fear, activity, timestamp}` |
 | `GET` | `/state` | Стан організму + composite + time_in_state | ні | `{state: HEALTHY\|TENSION\|STRESS\|ACUTE_SHOCK, composite_score, time_in_state, timestamp}` |
 | `GET` | `/vital_signs/history` | Історія vital signs. Query: `hours=1..168` | ні | `{points: [...], interval_seconds, hours, count}` |
@@ -221,7 +223,7 @@ npx wscat -c ws://localhost:8014/ws/vital_signs
 | `POST` | `/alerts/test` | Тестовий alert (async dispatch, не блокує) | `X-API-Key` якщо `DPE_API_KEY` заданий; у production без ключа → **503** | `AlertEventPublic` (`rule_id="test"`) |
 | `WS` | `/ws/vital_signs` | Push vital signs щосекунди | ні | `{type:"vital_signs", data:{liquidity:{name,score,label}...}, timestamp}` або `{type:"heartbeat"}` |
 
-Всього **11 REST** + **1 WebSocket** + dashboard (`src/dpe/api/main.py`).
+Всього **12 REST** + **1 WebSocket** + dashboard (`src/dpe/api/main.py`).
 
 Всі REST-відповіді — JSON. Помилки: `{"detail":"..."}` (FastAPI default). `GET /alerts` і `POST /alerts/test` **не повертають `webhook_url`** — поле redacted (`src/dpe/api/main.py`).
 
@@ -291,6 +293,9 @@ comma-separated рядок (`btcusdt,ethusdt`); `DPE_CORS_ORIGINS` — так с
 | `DPE_API_KEY` | `` | Якщо задано — `POST /alerts/test` вимагає `X-API-Key` header |
 | `DPE_CORS_ORIGINS` | `` (вимкнено) | Cross-origin origins; порожньо = CORS middleware не встановлюється |
 | `DPE_ENV` | `development` | `development` / `staging` / `production` (production → `/alerts/test` без ключа = 503) |
+| `DPE_SPONSOR_URL` | `` (вимкнено) | Посилання на добровільну підтримку; порожньо = футер без посилань |
+| `DPE_SPONSOR_LABEL` | `` | Текст посилання (порожньо = локалізований дефолт) |
+| `DPE_CRYPTO_ADDRESS` | `` | BTC/USDT-адреса для донату |
 
 Скопіюй для старту:
 ```bash
@@ -476,11 +481,43 @@ docker compose up --build           # http://localhost:8000
 
 ---
 
-## 10. Структура проєкту
+## 10. Підтримати проєкт
+
+<!-- SUPPORT_LINKS: сюди вставляються авторські посилання (ko-fi / telegram / btc) перед публікацією репозиторію -->
+
+Проєкт — **MIT-ліцензія** (`LICENSE`), без paywall, без телеметрії, без обмежень ядра.
+Донати **добровільні** і не відкривають жодних додаткових можливостей: вони фінансують
+інфраструктуру (VPS, домен) та розвиток.
+
+**Як це працює в коді.** Посилання на підтримку — це **opt-in конфігурація**, а не
+захардкоджане посилання:
+
+| Змінна | Приклад | Дія |
+|---|---|---|
+| `DPE_SPONSOR_URL` | `https://ko-fi.com/your-handle` | Посилання у футері дашборду + `GET /support` |
+| `DPE_SPONSOR_LABEL` | `Підтримати проєкт` | Текст посилання (порожньо → локалізований дефолт uk/en) |
+| `DPE_CRYPTO_ADDRESS` | `bc1q...` | BTC/USDT-адреса, показується поруч |
+
+```bash
+# .env
+DPE_SPONSOR_URL=https://ko-fi.com/your-handle
+DPE_CRYPTO_ADDRESS=bc1q...
+```
+
+- **За замовчуванням усі три порожні** → `GET /support` повертає порожні значення, а футер
+  дашборду не показує нічого. Self-hosted інстанс нікого не рекламує.
+- Значення **валідуються на сервері**: `sponsor_url` має бути `http(s)://`, адреса — лише
+  безпечні символи; посилання рендериться через DOM API, без `innerHTML`.
+- Підтримка **не блокує нічого**: жодна фіча не привʼязана до донату.
+
+---
+
+## 11. Структура проєкту
 
 ```
 digital-physiology-engine/
 ├── README.md                 # ← цей файл
+├── LICENSE                   # MIT
 ├── docs/GUIDE.md             # детальний гайд «Реальний запуск»
 ├── .github/workflows/
 │   └── ci.yml                # CI: pytest + ruff + mypy + docker smoke
@@ -518,7 +555,7 @@ digital-physiology-engine/
 │   ├── alerts/
 │   │   └── manager.py        # AlertManager + SSRF + dispatch
 │   ├── api/
-│   │   └── main.py           # FastAPI: 11 REST + 1 WS + dashboard
+│   │   └── main.py           # FastAPI: 12 REST + 1 WS + dashboard
 │   └── dashboard/            # (static обслуговується з /static)
 ├── tests/                    # 184 тести
 │   ├── test_api.py           # health, symbols, vital_signs, state, alerts, ws
@@ -542,7 +579,7 @@ digital-physiology-engine/
 
 ---
 
-## 11. Troubleshooting
+## 12. Troubleshooting
 
 | Проблема | Рішення |
 |---|---|
@@ -559,7 +596,7 @@ digital-physiology-engine/
 
 ---
 
-## 12. Посилання
+## 13. Посилання
 
 - Team OS: `/run/media/ihor/VanSum_Disk/AI-Team`
 - Binance API: https://binance-docs.github.io/apidocs/

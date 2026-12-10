@@ -284,6 +284,13 @@ class Settings(BaseSettings):
     coingecko_base_url: str = "https://api.coingecko.com/api/v3"
     cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
+    # Voluntary support (donations). Opt-in: empty by default, so a
+    # self-hosted deployment shows nothing. Only an instance that explicitly
+    # sets these variables exposes the links (see `GET /support`).
+    sponsor_url: str = ""
+    sponsor_label: str = ""
+    crypto_address: str = ""
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def _parse_origins(cls, value: Any) -> Any:
