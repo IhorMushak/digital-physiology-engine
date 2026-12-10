@@ -4,7 +4,9 @@
 
 ![Python 3.12](https://img.shields.io/badge/Python-3.12-blue)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115-green)
-![Tests 120 passed](https://img.shields.io/badge/tests-120%20passed-brightgreen)
+![Tests 184 passed](https://img.shields.io/badge/tests-184%20passed-brightgreen)
+![mypy strict](https://img.shields.io/badge/mypy-strict%20clean-brightgreen)
+![ruff](https://img.shields.io/badge/ruff-clean-brightgreen)
 ![Dashboard LIVE :8014](https://img.shields.io/badge/dashboard-LIVE%20%3A8014-orange)
 
 ---
@@ -44,6 +46,12 @@
 | **Fear** | Fear & Greed + L/S ratio | Greed | Extreme Fear | Alternative.me, L/S ratio |
 | **Activity** | Кількість угод, volume, OI Δ | Норма | Екстремальна активність | Trades, klines, OI |
 
+> **Універсальна конвенція: вище = гірше** для всіх шести vital signs (0 = спокій, 100 = критична ситуація).
+> Тому `Fear` = `100 − Fear & Greed index` (індекс 100 = Greed → score 0; індекс 0 = Extreme Fear → score 100),
+> а `Liquidity` 0 = глибока книга, 100 = ліквідність зникла.
+> `Activity` вимірюється **відносно власного baseline ринку**: ratio 1 → 50 балів, кожне подвоєння → +25;
+> без baseline (немає історії свічок і 24h ticker) компонент лишається нейтральним (50), а не «нульовим».
+
 **Composite score** = зважене середнє (weights з `config/settings.yaml`):
 ```
 composite = 0.20*liquidity + 0.15*volatility + 0.25*stress
@@ -60,7 +68,10 @@ HEALTHY ──(≥40)──▶ TENSION ──(≥60)──▶ STRESS ──(≥8
                      └────(<40)────────┘                    │
                                         └────(<60)──────────┘
 ```
-Гістерезис запобігає flapping: ескалація важча, відновлення потребує сталого покращення. Мінімум 60 сек у стані перед переходом (див. `src/dpe/state_machine/classifier.py:48`).
+Гістерезис запобігає flapping: ескалація важча, відновлення потребує сталого покращення.
+Перехід виконується лише коли виконані **обидва** захисти: новий стан спостерігається
+`min_consecutive` (дефолт **2**) оцінки підряд **і** поточний стан тримається не менше
+`min_time_in_state` (дефолт **60 с**) — див. `src/dpe/state_machine/classifier.py`.
 
 ---
 
@@ -73,9 +84,12 @@ Python 3.12 + [uv](https://docs.astral.sh/uv/) (рекомендовано) аб
 ```bash
 git clone <repo>
 cd digital-physiology-engine
-uv sync
+uv sync --frozen          # точні версії з uv.lock (рекомендовано)
 # або: pip install -e .
 ```
+
+> `uv.lock` і `pyproject.toml` — в репозиторії, тож чистий клон піднімається без ручного
+> підбору версій. `uv sync` (без `--frozen`) теж працює, але може оновити lock-файл.
 
 ### Крок 2 — запуск API + Dashboard
 ```bash
@@ -88,6 +102,10 @@ make dev
 # Варіант C — Docker
 docker compose up --build
 ```
+
+> **Docker:** образ збирається з `uv.lock` (`uv sync --frozen --no-dev`), у compose монтується
+> **лише** volume з БД (`dpe-data:/app/data`) — bind mount `.:/app` не використовується, бо він
+> затирав би `.venv` всередині образу. `.env` в compose **необов'язковий** (`required: false`).
 
 ### Крок 3 — відкрий dashboard
 ```
@@ -130,6 +148,19 @@ curl -s -X POST $BASE/alerts/test | jq
 # DPE_API_KEY=secret uv run uvicorn dpe.api.main:app --app-dir src --port 8014
 curl -s -X POST $BASE/alerts/test -H "X-API-Key: secret" | jq
 
+# Live tickers (Binance, без auth)
+curl -s $BASE/tickers | jq
+
+# Наратив стану
+curl -s $BASE/narrative | jq
+
+# Causal graph (реальні часові вікна й лаги)
+curl -s $BASE/causal_graph | jq
+
+# Історія vital signs / станів
+curl -s "$BASE/vital_signs/history?hours=1" | jq
+curl -s "$BASE/state/history?hours=1" | jq
+
 # Dashboard HTML
 curl -s $BASE/ | head -20
 
@@ -139,7 +170,11 @@ curl -s $BASE/ | head -20
 npx wscat -c ws://localhost:8014/ws/vital_signs
 ```
 
-> **Примітка про порт:** `config/settings.yaml:9` дефолт `8000`, `docker-compose.yml:5` мапить `8000:8000`, але LIVE dashboard проєкту працює на **8014** (запускай з `--port 8014`). Обидва порти валідні — обери один і використовуй його в `BASE`.
+> **`/alerts/test` у production:** якщо `DPE_ENV=production` і `DPE_API_KEY` не задано —
+> ендпоїнт повертає **503** (`alerts test endpoint is disabled: DPE_API_KEY is not configured`).
+> Незахищений POST у production не доступний ніколи.
+
+> **Примітка про порт:** `config/settings.yaml` має дефолт `8000`, `docker-compose.yml` мапить `8000:8000`, але LIVE dashboard проєкту працює на **8014** (запускай з `--port 8014`). Обидва порти валідні — обери один і використовуй його в `BASE`.
 
 ---
 
@@ -177,11 +212,23 @@ npx wscat -c ws://localhost:8014/ws/vital_signs
 | `GET` | `/symbols` | Моніторів символи (10) | ні | `{symbols: string[], count: 10}` |
 | `GET` | `/vital_signs` | 6 vital signs 0–100 | ні | `{liquidity, volatility, stress, leverage, fear, activity, timestamp}` |
 | `GET` | `/state` | Стан організму + composite + time_in_state | ні | `{state: HEALTHY\|TENSION\|STRESS\|ACUTE_SHOCK, composite_score, time_in_state, timestamp}` |
+| `GET` | `/vital_signs/history` | Історія vital signs. Query: `hours=1..168` | ні | `{points: [...], interval_seconds, hours, count}` |
+| `GET` | `/state/history` | Історія станів. Query: `hours=1..168` | ні | `{points: [...], interval_seconds, hours, count}` |
+| `GET` | `/tickers` | Live 24h-тикери BTC/ETH/SOL (Binance REST) | ні | `{BTCUSDT: {...}, ETHUSDT: {...}, SOLUSDT: {...}}` |
+| `GET` | `/narrative` | Людське пояснення поточного стану | ні | `{headline, summary, segments[], ...}` |
+| `GET` | `/causal_graph` | Кореляції між підсистемами | ні | `{edges[], strongest_causes[], timestamp}` |
 | `GET` | `/alerts` | Історія алертів (newest first). Query: `limit=1..500` (def 50), `since` (ms), `severity=INFO\|WARNING\|CRITICAL` | ні | `AlertEventPublic[]` (без `webhook_url`) |
-| `POST` | `/alerts/test` | Тестовий alert (async dispatch, не блокує) | `X-API-Key` якщо `DPE_API_KEY` заданий | `AlertEventPublic` (`rule_id="test"`) |
+| `POST` | `/alerts/test` | Тестовий alert (async dispatch, не блокує) | `X-API-Key` якщо `DPE_API_KEY` заданий; у production без ключа → **503** | `AlertEventPublic` (`rule_id="test"`) |
 | `WS` | `/ws/vital_signs` | Push vital signs щосекунди | ні | `{type:"vital_signs", data:{liquidity:{name,score,label}...}, timestamp}` або `{type:"heartbeat"}` |
 
-Всі REST-відповіді — JSON. Помилки: `{"detail":"..."}` (FastAPI default). `GET /alerts` і `POST /alerts/test` **не повертають `webhook_url`** — поле redacted (`src/dpe/api/main.py:94`).
+Всього **11 REST** + **1 WebSocket** + dashboard (`src/dpe/api/main.py`).
+
+Всі REST-відповіді — JSON. Помилки: `{"detail":"..."}` (FastAPI default). `GET /alerts` і `POST /alerts/test` **не повертають `webhook_url`** — поле redacted (`src/dpe/api/main.py`).
+
+**Джерело даних `/vital_signs`:** якщо в SQLite ще немає історії свічок — API бере **живий
+snapshot з Binance REST** (order book, klines, funding, OI, L/S, taker ratio, 24h ticker,
+Fear & Greed). Snapshot кешується на TTL = `settings.vital_signs.update_interval` (дефолт 10 с)
+під `asyncio.Lock`, тож часті опитування dashboard не б'є по Binance.
 
 **cURL шпаргалка (скопіюй цілком):**
 ```bash
@@ -190,6 +237,8 @@ curl -s $BASE/health | jq
 curl -s $BASE/symbols | jq
 curl -s $BASE/vital_signs | jq '.liquidity, .stress'
 curl -s $BASE/state | jq
+curl -s $BASE/narrative | jq
+curl -s $BASE/causal_graph | jq
 curl -s "$BASE/alerts?limit=5" | jq
 curl -s -X POST $BASE/alerts/test | jq
 # WebSocket:
@@ -200,22 +249,26 @@ curl -s -X POST $BASE/alerts/test | jq
 
 ## 5. Конфігурація
 
-### 5.1 Пріоритет завантаження (`src/dpe/config.py:153`)
+### 5.1 Пріоритет завантаження (`src/dpe/config.py`)
+`config/settings.yaml` — база (дефолти), далі її перекривають змінні оточення:
+
 1. `config/settings.yaml` (дефолти)
 2. `.env` файл
 3. Environment variables (перекривають усе)
 
 Підтримуються дві форми імен:
 - **канонічна вкладена**: `DPE_ALERTS__WEBHOOK_URL`, `DPE_VITAL_SIGNS__SYMBOLS`,
-  `DPE_VITAL_SIGNS__UPDATE_INTERVAL`, `DPE_SERVER__PORT`, `DPE_BINANCE__FUTURES_REST`
-  (роздільник `__`), а також плоскі `DPE_DB_PATH`, `DPE_ENV`, `DPE_DEBUG`;
+  `DPE_VITAL_SIGNS__UPDATE_INTERVAL`, `DPE_SERVER__PORT`, `DPE_BINANCE__FUTURES_REST`,
+  `DPE_CORS_ORIGINS` (роздільник `__`), а також плоскі `DPE_DB_PATH`, `DPE_ENV`, `DPE_DEBUG`,
+  `DPE_API_KEY`;
 - **legacy (старі)**: `APP_ENV`, `APP_DEBUG`, `APP_PORT`, `BINANCE_*`,
   `ALTERNATIVE_FG_URL`, `COINGECKO_BASE_URL`, `DB_PATH`, `ALERT_*`,
   `DPE_SYMBOLS`, `DPE_VITAL_SIGNS_INTERVAL`, `DPE_STATE_CHECK_INTERVAL`.
 
-Пріоритет: канонічна змінна → legacy змінна → YAML → вбудовані дефолти.
+Пріоритет: **канонічна змінна → legacy змінна → YAML → вбудовані дефолти**.
+Legacy-змінні беруться з `.env` та з реального оточення (реальне оточення перекриває `.env`).
 `DPE_VITAL_SIGNS__SYMBOLS` приймає JSON-масив (`["btcusdt","ethusdt"]`) або
-comma-separated рядок (`btcusdt,ethusdt`).
+comma-separated рядок (`btcusdt,ethusdt`); `DPE_CORS_ORIGINS` — так само.
 
 ### 5.2 `.env.example` — змінні оточення
 
@@ -236,6 +289,8 @@ comma-separated рядок (`btcusdt,ethusdt`).
 | `DPE_VITAL_SIGNS_INTERVAL` | `10` | Інтервал перерахунку vital signs (сек) |
 | `DPE_STATE_CHECK_INTERVAL` | `30` | Інтервал перевірки стану (сек) |
 | `DPE_API_KEY` | `` | Якщо задано — `POST /alerts/test` вимагає `X-API-Key` header |
+| `DPE_CORS_ORIGINS` | `` (вимкнено) | Cross-origin origins; порожньо = CORS middleware не встановлюється |
+| `DPE_ENV` | `development` | `development` / `staging` / `production` (production → `/alerts/test` без ключа = 503) |
 
 Скопіюй для старту:
 ```bash
@@ -266,7 +321,7 @@ state_machine:       # гістерезис — різні пороги для �
   shock_to_stress: 60     # відновлення: треба <60
   stress_to_tension: 40
   tension_to_healthy: 20
-  min_time_in_state: 60
+  min_time_in_state: 60   # мінімум секунд у стані перед переходом
 
 alerts:
   min_interval_seconds: 300
@@ -274,7 +329,11 @@ alerts:
   discord_webhook: ""
 ```
 
-Composite weights (`src/dpe/config.py:108`): `liquidity 0.20, volatility 0.15, stress 0.25, leverage 0.15, fear 0.15, activity 0.10` (сума = 1.0, валідується).
+Додатково: перехід вимагає ще й `min_consecutive` (дефолт **2**) послідовних оцінок
+у новому стані — це константа `StateClassifier._MIN_CONSECUTIVE` (конструктор
+`StateClassifier(min_consecutive=...)` дозволяє її перевизначити в тестах).
+
+Composite weights (`src/dpe/config.py`): `liquidity 0.20, volatility 0.15, stress 0.25, leverage 0.15, fear 0.15, activity 0.10` (сума = 1.0, валідується).
 
 ---
 
@@ -286,21 +345,23 @@ Data → Processing → Presentation
 
 | Шар | Модуль | Файл | Відповідальність |
 |---|---|---|---|
-| **Data** | `BinanceWsManager` | `src/dpe/ingestion/ws_manager.py` | WS trades/depth/klines/liquidations, auto-reconnect |
-| | `BinanceRestPoller` | `src/dpe/ingestion/` | Funding rates, OI, L/S ratio (кожні 5 хв) |
-| | `ExternalPoller` | `src/dpe/ingestion/` | Fear & Greed, CoinGecko (кожні 30 хв) |
-| | `DataAccumulator` | `src/dpe/ingestion/accumulator.py` | Sliding windows (`deque`), SQLite WAL |
+| **Data** | `BinanceWebSocketManager` | `src/dpe/ingestion/ws_manager.py` | WS trades/depth/klines/liquidations, auto-reconnect |
+| | `BinanceRESTPoller` | `src/dpe/ingestion/ws_manager.py` | Klines, funding, OI, L/S, taker ratio, 24h ticker (`fapi/v1/...`) |
+| | `ExternalApiPoller` | `src/dpe/ingestion/ws_manager.py` | Fear & Greed, CoinGecko (кожні 30 хв) |
+| | `DataAccumulator` | `src/dpe/ingestion/accumulator.py` | SQLite WAL, thread-local з'єднання, singleton у процесі |
 | **Processing** | `Vital Signs Engine` | `src/dpe/vital_signs/` | 6 калькуляторів 0–100 + fallback 50 |
-| | `StateClassifier` | `src/dpe/state_machine/classifier.py` | Composite + гістерезис + `evaluate_transition()` |
-| | `Causal Graph` | `src/dpe/causal_graph/` | Кореляції між підсистемами |
+| | `StateClassifier` | `src/dpe/state_machine/classifier.py` | Composite + гістерезис + dwell-time + `evaluate_transition()` |
+| | `Causal Graph` | `src/dpe/causal_graph/` | Кореляції в реальному часі (`window_seconds`, `lag_seconds`) |
 | | `Narrative Engine` | `src/dpe/narrative/` | Людські пояснення стану |
-| **Presentation** | `FastAPI` | `src/dpe/api/main.py` | 7 REST + 1 WS ендпоїнт |
+| **Presentation** | `FastAPI` | `src/dpe/api/main.py` | 11 REST + 1 WS ендпоінт |
 | | `Dashboard` | `static/dashboard.html` | 6 карток + badge + Chart.js |
 | | `AlertManager` | `src/dpe/alerts/manager.py` | 4 default rules, cooldown, dispatch |
 
 **Ingestion — tiered:**
 - **Real-time WS** — щосекунди → Accumulator → Vital Signs → State Machine → WS push на dashboard
 - **Polling REST** — кожні 5 хв (Binance) / 30 хв (external) → SQLite → використовується в наступному циклі vital signs
+- **Live fallback у API** — якщо БД порожня, `/vital_signs` бере живий snapshot з Binance REST
+  (кеш TTL = `update_interval`, під `asyncio.Lock`) — тож API працює «з нуля» без накопиченої історії
 
 Детально: `.project/ARCHITECTURE.md`
 
@@ -308,7 +369,7 @@ Data → Processing → Presentation
 
 ## 7. Alerts
 
-**Default rules** (`src/dpe/alerts/manager.py:78`):
+**Default rules** (`src/dpe/alerts/manager.py`):
 
 | Rule ID | Тригер | Severity |
 |---|---|---|
@@ -320,8 +381,17 @@ Data → Processing → Presentation
 - **Cooldown:** `min_interval_seconds` (дефолт 300с) на правило — перевіряється в `check()` перед `should_fire`.
 - **Dispatch:** `async dispatch()` через `httpx.AsyncClient` (timeout 5с, `follow_redirects=False`), не кидає винятків, ставить `delivered` / `delivery_error`.
 - **Два канали:** generic webhook (`ALERT_WEBHOOK_URL`) + Discord webhook (`ALERT_DISCORD_WEBHOOK`) — відправляє в обидва, якщо задані.
-- **SSRF захист** (`_is_safe_webhook_url`): дозволено лише `http/https`, блокуються `localhost`, `127.0.0.1`, `::1`, `0.0.0.0`, `10/8`, `192.168/16`, `172.16-31/12`, `169.254.169.254`, `metadata.google.internal`, `is_private`/`is_loopback`/`is_link_local`.
-- **Redaction (F-03):** `GET /alerts` та `POST /alerts/test` повертають `AlertEventPublic` без `webhook_url` (`src/dpe/api/main.py:110`).
+- **SSRF захист** (двоповерховий):
+  - *Статика* (`_is_safe_webhook_url`): лише `http/https`; блокуються `localhost`,
+    `metadata.google.internal`, `instance-data.ec2.internal`, суфікси `.localhost`/`.internal`/`.local`,
+    trailing-dot (`metadata.google.internal.`), **IP-літерали в будь-якій нотації**
+    (`127.0.0.1`, `2130706433`, `0x7f000001`, `017700000001`, `::1`, IPv4-mapped IPv6),
+    а також всі private/loopback/link-local/reserved/multicast діапазони
+    (`10/8`, `172.16-31/12`, `192.168/16`, `169.254.169.254`, `100.100.100.200`, `fd00:ec2::254`).
+  - *DNS* (`_is_safe_webhook_url_resolved`): перед відправкою хост резолвиться — якщо
+    **хоч одна** адреса у private/loopback/link-local, запит не виконується
+    (закриває wildcard-DNS на кшталт `127.0.0.1.nip.io` та DNS-rebinding).
+- **Redaction:** `GET /alerts` та `POST /alerts/test` повертають `AlertEventPublic` без `webhook_url`.
 
 **Як підключити webhook:**
 ```bash
@@ -346,41 +416,63 @@ curl -X POST http://localhost:8014/alerts/test -H "X-API-Key: $DPE_API_KEY" | jq
 
 | Команда | Що робить |
 |---|---|
-| `make install` / `uv sync` | Встановити залежності |
+| `make install` / `uv sync --frozen` | Встановити залежності за `uv.lock` |
 | `make dev` | Запуск з reload на 8000 (`dpe.api.main:app`) |
 | `uv run uvicorn dpe.api.main:app --app-dir src --port 8014 --reload` | Запуск на 8014 (LIVE) |
-| `make test` / `uv run pytest -v` | 120 тестів (pytest + pytest-asyncio) |
+| `make test` / `uv run pytest -v` | 184 тести (pytest + pytest-asyncio) |
 | `make test-cov` | З покриттям |
 | `make lint` | `ruff check src/ tests/` |
 | `make lint-fix` | `ruff check --fix` |
+| `make format` | `ruff format src/ tests/` |
+| `make format-check` | `ruff format --check src/ tests/` |
 | `make typecheck` | `mypy src/` (strict) |
 | `make build` / `docker compose build` | Збілдити Docker |
 | `make run` / `docker compose up` | Запустити в Docker (порт 8000) |
 | `make clean` | Видалити `__pycache__`, `.mypy_cache` тощо |
 
 ```bash
-uv run pytest -v          # 120 passed, 27 warnings
-uv run ruff check src/ tests/
-uv run mypy src/
-docker compose up --build # http://localhost:8000
+uv run pytest -q                    # 184 passed
+uv run ruff check src/ tests/       # All checks passed
+uv run ruff format --check src/ tests/
+uv run mypy src/                    # Success: no issues found in 25 source files
+docker compose up --build           # http://localhost:8000
 ```
+
+### 8.1 CI (GitHub Actions)
+
+`.github/workflows/ci.yml` — два job-и на кожен push/PR у `main`:
+
+| Job | Кроки | Gate |
+|---|---|---|
+| `quality` | `uv sync --frozen --all-extras --dev` → `pytest -q` → `ruff check` → `ruff format --check` → `mypy src/` | тести, стиль, типи |
+| `docker` | `docker build` → запуск контейнера → очікування `GET /health` | образ збирається і піднімається |
+
+Локально цей же набір перевірок відтворюється командами вище.
 
 ---
 
 ## 9. Безпека
 
-**HIGH — виправлено (реалізовано):**
-- ✅ SSRF захист webhook URL (`src/dpe/alerts/manager.py:22` — блокування private/loopback/metadata IP, лише http/https)
-- ✅ Redaction `webhook_url` у всіх публічних відповідях (`AlertEventPublic`, `src/dpe/api/main.py:94`)
-- ✅ `X-API-Key` gate для `POST /alerts/test` коли `DPE_API_KEY` задано (`src/dpe/api/main.py:343`)
+**HIGH / CRITICAL — виправлено (реалізовано):**
+- ✅ SSRF захист webhook URL — статика + DNS-резолв (`src/dpe/alerts/manager.py`):
+  лише `http/https`, блокування IP-літералів у будь-якій нотації, private/loopback/link-local/
+  metadata-діапазонів, `*.internal`/`*.local`/trailing-dot, і хоста, який резолвиться у
+  private-адресу
+- ✅ Redaction `webhook_url` у всіх публічних відповідях (`AlertEventPublic`)
+- ✅ `X-API-Key` gate для `POST /alerts/test` (порівняння через `secrets.compare_digest`)
+- ✅ `POST /alerts/test` **вимкнено (503) у production**, якщо `DPE_API_KEY` не задано —
+  незахищений POST недоступний ніколи
+- ✅ CORS **вимкнено за замовчуванням**; middleware додається лише якщо задано `DPE_CORS_ORIGINS`
 - ✅ `follow_redirects=False` для httpx (запобігає redirect-SSRF)
 - ✅ Валідація всіх входів через Pydantic (`Field(ge/le)`, `Query(ge/le)`)
+- ✅ Жодних фейкових ринкових даних: OI береться з реального `openInterest` і попереднього
+  запису в БД; без попереднього вимірювання зміна OI **не** повідомляється
 
 **MEDIUM — залишились (не блокують MVP):**
 - Rate limiting на REST/WebSocket (рекомендовано перед production)
-- CORS налаштування для dashboard (зараз відкритий)
 - Dashboard auth (зараз публічний, для MVP — internal network)
 - Secrets rotation для webhook URLs
+- TLS termination перед production (зараз HTTP за reverse proxy)
 
 ---
 
@@ -390,9 +482,12 @@ docker compose up --build # http://localhost:8000
 digital-physiology-engine/
 ├── README.md                 # ← цей файл
 ├── docs/GUIDE.md             # детальний гайд «Реальний запуск»
+├── .github/workflows/
+│   └── ci.yml                # CI: pytest + ruff + mypy + docker smoke
 ├── .project/
 │   ├── PROJECT.md            # ціль, value prop, MVP scope
-│   └── ARCHITECTURE.md       # повна архітектура (mermaid діаграми)
+│   ├── ARCHITECTURE.md       # повна архітектура (mermaid діаграми)
+│   └── state/PROJECT_STATE.md # стан проєкту, завершені задачі, рішення
 ├── config/
 │   └── settings.yaml         # thresholds, state machine, symbols
 ├── static/
@@ -403,42 +498,45 @@ digital-physiology-engine/
 │   ├── config.py             # Pydantic Settings (YAML + env + .env)
 │   ├── models.py             # усі Pydantic моделі (Trade, VitalSign, State, Alert...)
 │   ├── ingestion/
-│   │   ├── accumulator.py    # sliding windows + SQLite WAL
+│   │   ├── accumulator.py    # SQLite WAL, thread-local з'єднання
 │   │   ├── pipeline.py       # оркестрація WS + REST + external
-│   │   ├── ws_manager.py     # Binance WS з reconnection
+│   │   ├── ws_manager.py     # Binance WS + REST pollers, auto-reconnect
 │   │   └── schema.sql        # DDL (klines, trades, liquidations, vital_signs_history...)
 │   ├── vital_signs/
 │   │   ├── liquidity.py
 │   │   ├── volatility.py
 │   │   ├── stress.py
+│   │   ├── leverage.py
 │   │   ├── fear.py
-│   │   ├── activity.py       # leverage — placeholder 50 (MVP)
+│   │   ├── activity.py       # score відносно baseline ринку
 │   │   └── __init__.py       # DEFAULT_THRESHOLDS
 │   ├── state_machine/
-│   │   ├── classifier.py     # StateClassifier + hysteresis
+│   │   ├── classifier.py     # StateClassifier + hysteresis + dwell-time
 │   │   └── models.py
-│   ├── causal_graph/         # кореляції між vital signs
+│   ├── causal_graph/         # кореляції між vital signs (реальні лаги)
 │   ├── narrative/            # пояснення стану
 │   ├── alerts/
 │   │   └── manager.py        # AlertManager + SSRF + dispatch
 │   ├── api/
-│   │   └── main.py           # FastAPI: 7 REST + 1 WS + dashboard
+│   │   └── main.py           # FastAPI: 11 REST + 1 WS + dashboard
 │   └── dashboard/            # (static обслуговується з /static)
-├── tests/
-│   ├── test_api.py           # 11 тестів (health, symbols, vital_signs, state, alerts, ws)
-│   ├── test_alerts.py        # 13 тестів (check, dispatch, cooldown, SSRF)
-│   ├── test_config.py        # thresholds, weights, settings
-│   ├── test_ingestion.py     # accumulator, schema
+├── tests/                    # 184 тести
+│   ├── test_api.py           # health, symbols, vital_signs, state, alerts, ws
+│   ├── test_alerts.py        # check, dispatch, cooldown, SSRF
+│   ├── test_causal_graph.py  # часові вікна, лаги, min_samples
+│   ├── test_config.py        # thresholds, weights, settings, env precedence
+│   ├── test_ingestion.py     # accumulator, schema, Binance REST формат
 │   ├── test_models.py
-│   ├── test_state_machine.py
-│   └── test_vital_signs.py
+│   ├── test_pipeline.py      # lazy accumulator, poll loop, shutdown
+│   ├── test_state_machine.py # гістерезис, dwell-time, min_consecutive
+│   └── test_vital_signs.py   # polarity, activity baseline, fear inversion
 ├── data/
 │   └── dpe.db                # SQLite WAL (створюється автоматично)
 ├── pyproject.toml            # Python 3.11+, FastAPI, uvicorn, httpx, aiosqlite...
-├── uv.lock
-├── Makefile                  # dev/test/lint/typecheck/build/run
+├── uv.lock                   # зафіксовані версії залежностей
+├── Makefile                  # dev/test/lint/format/typecheck/build/run
 ├── Dockerfile                # python:3.12-slim + uv sync --frozen
-├── docker-compose.yml        # app:8000 + volume dpe-data
+├── docker-compose.yml        # app:8000 + volume dpe-data (без bind mount)
 └── .env.example              # шаблон змінних оточення
 ```
 
@@ -454,6 +552,8 @@ digital-physiology-engine/
 | `uv: command not found` | `curl -LsSf https://astral.sh/uv/install.sh \| sh` + `source ~/.bashrc` |
 | BIOSCRIBE / ingestion не стартує | Перевір `BINANCE_FUTURES_WS` доступність; WS manager має auto-reconnect — дивись логи `uvicorn` |
 | Webhook не доставляється | `curl http://localhost:8014/alerts?limit=5 | jq '.[].delivery_error'` — перевір `blocked unsafe url` / `no webhook configured` |
+| `POST /alerts/test` → 503 | `DPE_ENV=production` без `DPE_API_KEY` — ендпоїнт вимкнено; задай `DPE_API_KEY` або `DPE_ENV=development` |
+| `uv sync` ламається на lock-файлі | Використай `uv sync --frozen` (не оновлює `uv.lock`) |
 
 Детальний troubleshooting — у [`docs/GUIDE.md`](docs/GUIDE.md).
 

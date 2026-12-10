@@ -1,7 +1,7 @@
-.PHONY: dev test lint typecheck build run clean install
+.PHONY: dev test test-cov lint lint-fix format format-check typecheck build run clean install
 
 install:
-	uv sync
+	uv sync --frozen
 
 dev:
 	uv run uvicorn dpe.api.main:app --reload --port 8000
@@ -17,6 +17,12 @@ lint:
 
 lint-fix:
 	uv run ruff check --fix src/ tests/
+
+format:
+	uv run ruff format src/ tests/
+
+format-check:
+	uv run ruff format --check src/ tests/
 
 typecheck:
 	uv run mypy src/

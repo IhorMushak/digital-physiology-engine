@@ -1,35 +1,80 @@
 # Project State
 
-## Last Updated: 2026-08-26T21:36:00Z
+## Last Updated: 2026-12-10T05:18:00Z
 
 ## Current Phase
-Initialization
+Post-review hardening — P0/P1/P2 завершено, проєкт готовий до експлуатації в dev-режимі.
 
 ## Completed Tasks
-| # | Task | Agent | Status | Files Changed |
-|---|------|-------|--------|---------------|
+| # | Task | Agent | Status | Files Changed / Evidence |
+|---|------|-------|--------|-------------------------|
 | 1 | Project scaffolding | orchestrator | done | project structure, pyproject.toml, Dockerfile, docker-compose.yml, .gitignore, Makefile, .env.example, config/settings.yaml, .project/PROJECT.md, .project/TEAM.md |
+| 2 | Architecture design | Solution Architect | done | `.project/ARCHITECTURE.md` |
+| 3 | Data layer implementation | Backend Engineer | done | `src/dpe/ingestion/` (ws_manager, accumulator, schema.sql) |
+| 4 | Vital signs calculators | Backend Engineer | done | `src/dpe/vital_signs/` (6 калькуляторів + polarity fix) |
+| 5 | State classifier + causal graph + narrative | Backend Engineer | done | `src/dpe/state_machine/`, `src/dpe/causal_graph/`, `src/dpe/narrative/` |
+| 6 | API layer (REST + WebSocket) | Backend Engineer | done | `src/dpe/api/main.py` — 11 REST + 1 WS + dashboard |
+| 7 | Dashboard | Frontend Engineer | done | `static/dashboard.html` |
+| 8 | Alerts system | Backend Engineer | done | `src/dpe/alerts/manager.py` + SSRF |
+| 9 | Test suite | QA Engineer | done | `tests/` — 184 тести |
+| 10 | Security review | Security Reviewer | done | SSRF, auth gate, CORS default-off, redaction |
+| 11 | **P0** — runnable in Docker / from a clean clone | Engineering | done | `ca77a6e` — packaging, Dockerfile, compose, config, accumulator/schema, polarity, docs |
+| 12 | **P1-A** — real market data, SSRF, test-endpoint gate | Engineering | done | `4f770d9` — Binance REST шляхи/формати, реальний OI, SSRF (DNS + numeric IP), auth, CORS |
+| 13 | **P1-B** — truthful live data path | Engineering | done | `f03474e` — snapshot cache + singleton accumulator, activity baseline, causal lags, dwell-time |
+| 14 | **P2-C** — ruff clean | Engineering | done | `a6f874a` — ruff 142 → 0 (форматування + B008 config) |
+| 15 | **P2-D** — mypy strict clean | Engineering | done | `333c65d` — mypy 158 → 0; 3 дефекти виправлено, +4 регресійних тести |
+| 16 | **P2-E** — CI pipeline | DevOps | done | `84d4f1b` — `.github/workflows/ci.yml` (quality + docker smoke) |
+| 17 | **P2-F** — documentation sync | Engineering | done | README.md, docs/GUIDE.md, .project/state/PROJECT_STATE.md, Makefile, config/settings.yaml |
 
 ## In Progress
 (none)
 
 ## Pending Tasks
-| # | Task | Agent | Dependencies |
+| # | Task | Owner | Dependencies |
 |---|------|-------|--------------|
-| 1 | Architecture design | Solution Architect | research (completed) |
-| 2 | Data layer implementation | Backend Engineer | architecture |
-| 3 | Vital signs calculators | Backend Engineer | data layer |
-| 4 | State classifier + causal graph + narrative | Backend Engineer | vital signs |
-| 5 | API layer (REST + WebSocket) | Backend Engineer | state machine |
-| 6 | Dashboard | Frontend Engineer | API layer |
-| 7 | Alerts system | Backend Engineer | state machine |
-| 8 | Test suite | QA Engineer | implementation |
-| 9 | Security review | Security Reviewer | implementation |
+| 1 | Rate limiting на REST/WebSocket | Backend | перед production |
+| 2 | Dashboard/API auth (зараз публічні) | Backend | перед production |
+| 3 | Secrets rotation для webhook URL | DevOps | перед production |
+| 4 | TLS termination (HTTPS перед публікацією) | DevOps | перед production |
+| 5 | PostgreSQL/TimescaleDB замість SQLite | Backend | scale phase |
+| 6 | Розширення підсистем (macro/micro organism) | Architecture | post-MVP |
 
 ## Decisions
-(none)
+| # | Decision | Rationale |
+|---|----------|-----------|
+| 1 | Polarity vital signs: **вище = гірше** для всіх шести | Універсальна конвенція; `Fear` = `100 − Fear&Greed`, `Liquidity` 0 = здорова книга |
+| 2 | `uv.lock` комітиться; Dockerfile/compose без bind mount `.:/app`; `.env` в compose — optional | Відтворювана збірка з чистого клону; bind mount затирав би `.venv` усередині образу |
+| 3 | Env: канонічні вкладені `DPE_*__*` + legacy плоскі через власну мапу | Пріоритет: канонічна env → legacy env → YAML → дефолти |
+| 4 | Binance REST: `/fapi/v1/ticker/24hr`; futures-поля `volume`/`count`/`closeTime`; `fundingRate`, L/S, taker — списки | Відповідає актуальному API Binance; раніше парсились spot-поля |
+| 5 | OI зміна = live `openInterest` + попередній запис з БД; без історії — не повідомляється | Заборона вигаданих ринкових даних |
+| 6 | SSRF: статичні перевірки + DNS-резолв перед відправкою | Закриває numeric-IP, trailing-dot, wildcard-DNS, DNS-rebinding |
+| 7 | `/alerts/test`: `secrets.compare_digest`; у production без ключа — 503 | Незахищений POST недоступний у production ніколи |
+| 8 | CORS вимкнено за замовчуванням, вмикається `DPE_CORS_ORIGINS` | Safe default; dashboard served з того самого origin |
+| 9 | Live snapshot кеш TTL = `update_interval` під `asyncio.Lock`; `DataAccumulator` — singleton із thread-local з'єднаннями | Не бити по Binance на кожен poll dashboard; без витоку з'єднань |
+| 10 | `StateClassifier`: `min_time_in_state` (60 с) + `min_consecutive` (2) реально застосовуються | Захист від flapping станів |
+| 11 | Activity = відносна до baseline (ratio 1 → 50, подвоєння → +25) | Абсолютний volume не порівнянний між символами та режимами ринку |
+| 12 | Causal graph: реальне часове вікно й реальні лаги, `min_samples=10`, `min_abs_correlation=0.3` | Не показати кореляцію, вираховану з «псевдочасу» |
+| 13 | `mypy --strict` залишається strict; виправлення — анотаціями, не послабленням конфігу | Типова дисципліна — не декоративна |
+| 14 | CI: два job-и — `quality` (pytest + ruff + ruff format + mypy) та `docker` (build + `/health` smoke) | Раннє виявлення регресій та зламаного образу |
+
+## Verification Evidence
+| Check | Result |
+|-------|--------|
+| `pytest -q` | 184 passed, 44 warnings |
+| `ruff check src/ tests/` | All checks passed! |
+| `ruff format --check src/ tests/` | 37 files already formatted |
+| `mypy src/` | Success: no issues found in 25 source files |
+| Clean clone → `uv sync --frozen` → `pytest` | passed (виконано на P0) |
+| `docker build` + container `/health` | HTTP 200, `{"status":"ok",...}` |
+| `docker compose up` | працює (виконано на P0) |
+| Live Binance API | vital signs 6/6 з реальними значеннями; activity baseline-relative (38 «Low» та 82 «Very High» у різні запуски), а не 100 «завжди» |
+| WebSocket `/ws/vital_signs` | live-потік vital signs OK |
+| `POST /alerts/test` | 200, severity INFO, title з drivers |
 
 ## Metrics
-- Total tasks: 9
-- Completed: 1
-- Failed: 0
+- Commits: 7 (P0 + P1-A + P1-B + P2-C + P2-D + P2-E + P2-F)
+- Tests: 184 (було 122 на початку рев'ю; +62 регресійних)
+- ruff findings: 142 → 0
+- mypy findings (strict): 158 → 0
+- REST endpoints: 11 + 1 WebSocket
+- Python files audited: 25

@@ -66,6 +66,8 @@ state_machine:
   shock_to_stress: 60
   stress_to_tension: 40
   tension_to_healthy: 20
+  # Minimum time (seconds) the current state must be held before any transition
+  min_time_in_state: 60
 
 alerts:
   min_interval_seconds: 300
