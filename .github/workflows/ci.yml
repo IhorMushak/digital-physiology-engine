@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_FROZEN: "1"
+
+jobs:
+  quality:
+    name: Tests, lint and types
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-extras --dev
+
+      - name: Run the test suite
+        run: uv run pytest -q
+
+      - name: Lint (ruff check)
+        run: uv run ruff check src/ tests/
+
+      - name: Check the formatting (ruff format)
+        run: uv run ruff format --check src/ tests/
+
+      - name: Type check (mypy strict)
+        run: uv run mypy src/
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the image
+        run: docker build -t dpe:${{ github.sha }} .
+
+      - name: Smoke test the container
+        run: |
+          docker run -d --name dpe -p 8000:8000 dpe:${{ github.sha }}
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/health > /dev/null; then
+              echo "health check passed"
+              docker logs dpe
+              docker rm -f dpe
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "the container did not become healthy"
+          docker logs dpe
+          docker rm -f dpe
+          exit 1
