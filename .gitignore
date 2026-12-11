@@ -12,3 +12,6 @@ data/*.db
 data/*.db-*
 data/*.sqlite
 data/*.sqlite-*
+
+# Local artifact, not part of the project.
+/cover.png

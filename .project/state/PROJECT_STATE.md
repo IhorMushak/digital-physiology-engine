@@ -1,6 +1,6 @@
 # Project State
 
-## Last Updated: 2026-12-11T17:30:04Z
+## Last Updated: 2026-12-11T19:45:41Z
 
 ## Current Phase
 Post-review hardening + soft monetization + dashboard redesign completed (P0/P1/P2 завершено, додано
@@ -34,6 +34,7 @@ opt-in механізм підтримки). Репозиторій опублі
 | 20 | **P5** — робочі донат-канали (Ko-fi створено) | Engineering | done | `79eac76` + Ko-fi-юзернейм виправлено з `ihormushak` (404) на `digital_psy_engine` (200) |
 | 21 | Background ingestion owns vital-signs history | Engineering | done | `48549bc` — фоновий ingestion-цикл сам пише `vital_signs_history` / `state_history`; єдина точка `_compute_vital_signs`; `/health` показує `last_vital_signs_update`; +6 тестів у `tests/test_background_ingestion.py` |
 | 22 | Dashboard redesign: themes, composite ring, history ranges | Engineering | done | `21333ed` — light/dark теми, sticky sidebar, composite ring, radar, range-switch `live`/`1h`/`6h`/`24h`/`168`; leverage-картка показує реальні funding rate і longs share із `metadata`; відновлено `vs_*` i18n-ключі |
+| 23 | Dashboard live-details stabilization and accessibility sync | Engineering | done | `fbbca06` — збереження теми/мови в `localStorage` та anti-FOUC до першого рендера; `detailCache` зберігає останні реальні деталі без стирання fallback-only даними; stale-маркер для HTTP-помилок; синхронізація `aria-pressed`, `aria-label`, `:focus-visible` і `prefers-reduced-motion`; статусні слова через i18n; 195 тестів |
 
 ## In Progress
 (none)
@@ -74,7 +75,8 @@ opt-in механізм підтримки). Репозиторій опублі
 ## Verification Evidence
 | Check | Result |
 |-------|--------|
-| `pytest -q` | 195 passed, 144 warnings (2026-12-11) |
+| `pytest -q` | 195 passed, 144 warnings in 2.81s (2026-12-11) |
+| `fbbca06` dashboard verification | `node --check` обох inline-блоків — OK; runtime `GET /` — HTTP 200 (85 531 bytes) |
 | `ruff check src/ tests/` | All checks passed! |
 | `ruff format --check src/ tests/` | 37 files already formatted |
 | `mypy src/` | Success: no issues found in 25 source files |
@@ -89,7 +91,7 @@ opt-in механізм підтримки). Репозиторій опублі
 | Ko-fi сторінка | `ko-fi.com/digital_psy_engine` → HTTP 200, display name «Support Vansum», About-текст про DPE присутній, PayPal-кнопки в HTML (`PaypalButton`, `PayPalExpressCheckout`), gallery 200. Старий юзернейм `ko-fi.com/ihormushak` → **404** (виправлено) |
 
 ## Metrics
-- Commits: 12 (P0 + P1-A + P1-B + P2-C + P2-D + P2-E + P2-F + P3 + P4 + P5 + background ingestion + dashboard redesign)
+- Commits: 13 (P0 + P1-A + P1-B + P2-C + P2-D + P2-E + P2-F + P3 + P4 + P5 + background ingestion + dashboard redesign + dashboard live-details stabilization)
 - Tests: 195 (було 122 на початку рев'ю; +73 регресійних)
 - ruff findings: 142 → 0
 - mypy findings (strict): 158 → 0
