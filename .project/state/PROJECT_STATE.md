@@ -1,10 +1,11 @@
 # Project State
 
-## Last Updated: 2026-12-11T07:08:00Z
+## Last Updated: 2026-12-11T09:05:00Z
 
 ## Current Phase
 Post-review hardening + soft monetization (P0/P1/P2 завершено, додано opt-in механізм
-підтримки). Проєкт готовий до експлуатації в dev-режимі.
+підтримки). Репозиторій опубліковано на GitHub: `IhorMushak/digital-physiology-engine`.
+Проєкт готовий до експлуатації в dev-режимі.
 
 ## Completed Tasks
 | # | Task | Agent | Status | Files Changed / Evidence |
@@ -27,6 +28,7 @@ Post-review hardening + soft monetization (P0/P1/P2 завершено, дода
 | 16 | **P2-E** — CI pipeline | DevOps | done | `84d4f1b` — `.github/workflows/ci.yml` (quality + docker smoke) |
 | 17 | **P2-F** — documentation sync | Engineering | done | README.md, docs/GUIDE.md, .project/state/PROJECT_STATE.md, Makefile, config/settings.yaml |
 | 18 | **P3** — м'яка монетизація: MIT + opt-in `/support` | Engineering | done | `LICENSE` (MIT), `GET /support`, футер дашборду (i18n uk/en), `.env.example`, README §10, GUIDE §5.7, +5 тестів |
+| 19 | **P4** — публікація на GitHub | Engineering | done | `IhorMushak/digital-physiology-engine` (public), `[project.urls]`, `.github/FUNDING.yml`, CI-бейдж, README §14 Contributing, topics, опис |
 
 ## In Progress
 (none)
@@ -34,15 +36,16 @@ Post-review hardening + soft monetization (P0/P1/P2 завершено, дода
 ## Pending Tasks
 | # | Task | Owner | Dependencies |
 |---|------|-------|--------------|
-| 1 | Опублікувати репозиторій (GitHub) + створити Ko-fi/BTC-адресу, підставити в `DPE_SPONSOR_*` | Founder | після публікації — блокери для будь-якої донат-монетизації |
-| 2 | Публічний hosted-інстанс + Telegram-канал (тижневий дайджест стану) | Founder | п.1 — без трафіку донати не працюють |
-| 3 | Rate limiting на REST/WebSocket | Backend | перед production |
-| 4 | Dashboard/API auth (зараз публічні) | Backend | перед production |
-| 5 | Secrets rotation для webhook URL | DevOps | перед production |
-| 6 | TLS termination (HTTPS перед публікацією) | DevOps | перед production |
-| 7 | PostgreSQL/TimescaleDB замість SQLite | Backend | scale phase |
-| 8 | Pro-рівень (L3): API-токени, історія, більше символів | Backend | після підтвердження попиту |
-| 9 | Розширення підсистем (macro/micro organism) | Architecture | post-MVP |
+| 1 | Увімкнути GitHub Sponsors у акаунті `IhorMushak` (Settings → Sponsors) | Founder | `.github/FUNDING.yml` вже у репо — кнопка з'явиться автоматично |
+| 2 | Створити Ko-fi/BTC-адресу, підставити в `DPE_SPONSOR_*` | Founder | після публікації — блокери для будь-якої донат-монетизації |
+| 3 | Публічний hosted-інстанс + Telegram-канал (тижневий дайджест стану) | Founder | п.2 — без трафіку донати не працюють |
+| 4 | Rate limiting на REST/WebSocket | Backend | перед production |
+| 5 | Dashboard/API auth (зараз публічні) | Backend | перед production |
+| 6 | Secrets rotation для webhook URL | DevOps | перед production |
+| 7 | TLS termination (HTTPS перед публікацією) | DevOps | перед production |
+| 8 | PostgreSQL/TimescaleDB замість SQLite | Backend | scale phase |
+| 9 | Pro-рівень (L3): API-токени, історія, більше символів | Backend | після підтвердження попиту |
+| 10 | Розширення підсистем (macro/micro organism) | Architecture | post-MVP |
 
 ## Decisions
 | # | Decision | Rationale |
@@ -66,7 +69,7 @@ Post-review hardening + soft monetization (P0/P1/P2 завершено, дода
 ## Verification Evidence
 | Check | Result |
 |-------|--------|
-| `pytest -q` | 184 passed, 44 warnings |
+| `pytest -q` | 189 passed, 44 warnings |
 | `ruff check src/ tests/` | All checks passed! |
 | `ruff format --check src/ tests/` | 37 files already formatted |
 | `mypy src/` | Success: no issues found in 25 source files |
@@ -76,9 +79,11 @@ Post-review hardening + soft monetization (P0/P1/P2 завершено, дода
 | Live Binance API | vital signs 6/6 з реальними значеннями; activity baseline-relative (38 «Low» та 82 «Very High» у різні запуски), а не 100 «завжди» |
 | WebSocket `/ws/vital_signs` | live-потік vital signs OK |
 | `POST /alerts/test` | 200, severity INFO, title з drivers |
+| `uv build --wheel` | wheel зібрано; `license: MIT`, `[project.urls]` присутні у метаданих |
+| `git ls-remote origin` | доступ до `IhorMushak/digital-physiology-engine` — OK (push-права) |
 
 ## Metrics
-- Commits: 8 (P0 + P1-A + P1-B + P2-C + P2-D + P2-E + P2-F + P3)
+- Commits: 9 (P0 + P1-A + P1-B + P2-C + P2-D + P2-E + P2-F + P3 + P4)
 - Tests: 189 (було 122 на початку рев'ю; +67 регресійних)
 - ruff findings: 142 → 0
 - mypy findings (strict): 158 → 0

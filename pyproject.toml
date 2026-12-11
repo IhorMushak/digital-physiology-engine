@@ -35,6 +35,11 @@ dependencies = [
     "pyyaml>=6.0",
 ]
 
+[project.urls]
+Repository = "https://github.com/IhorMushak/digital-physiology-engine"
+Issues = "https://github.com/IhorMushak/digital-physiology-engine/issues"
+Homepage = "https://github.com/IhorMushak/digital-physiology-engine"
+
 [dependency-groups]
 dev = [
     "pytest>=8.0",

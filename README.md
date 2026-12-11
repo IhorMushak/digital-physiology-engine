@@ -2,13 +2,13 @@
 
 > **Binance як живий організм.** Замість «BTC +5%» система відповідає: *«У якому фізіологічному стані організм Binance — і чому?»*
 
-![Python 3.12](https://img.shields.io/badge/Python-3.12-blue)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115-green)
-![Tests 184 passed](https://img.shields.io/badge/tests-184%20passed-brightgreen)
+![Tests 189 passed](https://img.shields.io/badge/tests-189%20passed-brightgreen)
 ![mypy strict](https://img.shields.io/badge/mypy-strict%20clean-brightgreen)
 ![ruff](https://img.shields.io/badge/ruff-clean-brightgreen)
 ![License MIT](https://img.shields.io/badge/license-MIT-blue)
-![Dashboard LIVE :8014](https://img.shields.io/badge/dashboard-LIVE%20%3A8014-orange)
+[![CI](https://github.com/IhorMushak/digital-physiology-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/IhorMushak/digital-physiology-engine/actions/workflows/ci.yml)
 
 ---
 
@@ -483,7 +483,10 @@ docker compose up --build           # http://localhost:8000
 
 ## 10. Підтримати проєкт
 
-<!-- SUPPORT_LINKS: сюди вставляються авторські посилання (ko-fi / telegram / btc) перед публікацією репозиторію -->
+<!-- SUPPORT_LINKS -->
+
+**Підтримати через GitHub Sponsors** →
+[github.com/sponsors/IhorMushak](https://github.com/sponsors/IhorMushak)
 
 Проєкт — **MIT-ліцензія** (`LICENSE`), без paywall, без телеметрії, без обмежень ядра.
 Донати **добровільні** і не відкривають жодних додаткових можливостей: вони фінансують
@@ -598,6 +601,8 @@ digital-physiology-engine/
 
 ## 13. Посилання
 
+- Репозиторій: https://github.com/IhorMushak/digital-physiology-engine
+- Issues: https://github.com/IhorMushak/digital-physiology-engine/issues
 - Team OS: `/run/media/ihor/VanSum_Disk/AI-Team`
 - Binance API: https://binance-docs.github.io/apidocs/
 - ASRI (related): https://github.com/dissensus-ai/asri
@@ -606,4 +611,27 @@ digital-physiology-engine/
 
 ---
 
-*Стек: Python 3.12 · FastAPI · Pydantic · SQLite (WAL) · uv · Docker · Chart.js · WebSocket + asyncio*
+## 14. Contributing
+
+Проєкт MIT — форки та PR приймаються.
+
+**Локальна перевірка перед PR (обов'язково):**
+```bash
+uv sync --frozen --all-extras --dev
+uv run pytest -q                    # тести
+uv run ruff check src/ tests/       # lint
+uv run ruff format --check src/ tests/
+uv run mypy src/                    # типи (strict)
+```
+
+**Правила:**
+- `mypy` лишається `strict` — не послаблюйте конфіг, анотуйте типи.
+- Не додавайте вигаданих ринкових даних: OI/стан беруться з реальних джерел Binance.
+- `min_time_in_state` і `min_consecutive` застосовуються в класифікаторі — не вимикайте їх
+  без тестів на регресію.
+- Зміни конфігурації → `.env.example` + `docs/GUIDE.md` + `README.md` (§5).
+- Не комітьте `.env`, БД (`data/`) чи ключі.
+
+---
+
+*Стек: Python 3.11+ · FastAPI · Pydantic · SQLite (WAL) · uv · Docker · Chart.js · WebSocket + asyncio*
