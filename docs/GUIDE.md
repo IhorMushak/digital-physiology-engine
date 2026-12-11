@@ -446,6 +446,20 @@ DPE_CRYPTO_ADDRESS=bc1q...               # опціонально, BTC/USDT
 `crypto_address` — лише з безпечних символів. Значення рендеряться через DOM API,
 без `innerHTML`.
 
+**Канали, які реально приймають донати з України** (перевірено у 2026-12):
+
+| Канал | Працює з UA | Комісія |
+|---|---|---|
+| Ko-fi + PayPal | ✅ | 0% на одноразові чайові |
+| BTC/USDT-гаманець | ✅ | лише комісія мережі |
+| monobank Jar | ✅ (UA-супортери) | 0% на поповнення з картки |
+| GitHub Sponsors | ❌ UA не в списку регіонів виплат | — |
+| Buy Me a Coffee / Stripe | ❌ Stripe не працює з UA | — |
+
+> **GitHub Sponsors:** Україна — не підтримуваний регіон виплат (Stripe). Способи:
+> waitlist на `github.com/sponsors` або fiscal host (Open Source Europe, Open Source Collective).
+> Поки це не зроблено, `.github/FUNDING.yml` з `ko_fi:`/`bitcoin:` показує робочі кнопки.
+
 ---
 
 ## 6. Як інтерпретувати vital signs та state

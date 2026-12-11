@@ -485,8 +485,11 @@ docker compose up --build           # http://localhost:8000
 
 <!-- SUPPORT_LINKS -->
 
-**Підтримати через GitHub Sponsors** →
-[github.com/sponsors/IhorMushak](https://github.com/sponsors/IhorMushak)
+| Канал | Посилання | Кому |
+|---|---|---|
+| **GitHub Sponsors** | [github.com/sponsors/IhorMushak](https://github.com/sponsors/IhorMushak) | ґлобальна аудиторія |
+| **Ko-fi** | [ko-fi.com/ihormushak](https://ko-fi.com/ihormushak) | західні донатери (PayPal) |
+| **BTC** | `16PtcbaLTokaqVjKC1yFrkQfMSS3tcKThY` | будь-яка країна |
 
 Проєкт — **MIT-ліцензія** (`LICENSE`), без paywall, без телеметрії, без обмежень ядра.
 Донати **добровільні** і не відкривають жодних додаткових можливостей: вони фінансують
