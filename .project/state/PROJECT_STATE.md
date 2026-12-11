@@ -1,11 +1,13 @@
 # Project State
 
-## Last Updated: 2026-12-11T09:05:00Z
+## Last Updated: 2026-12-11T11:10:00Z
 
 ## Current Phase
 Post-review hardening + soft monetization (P0/P1/P2 завершено, додано opt-in механізм
 підтримки). Репозиторій опубліковано на GitHub: `IhorMushak/digital-physiology-engine`.
-Проєкт готовий до експлуатації в dev-режимі.
+Проєкт готовий до експлуатації в dev-режимі. Ko-fi-сторінка створена й працює
+(`ko-fi.com/digital_psy_engine`). Telegram-канал — кандидат на роль публічного
+інстансу/дистрибуції, досліджується як альтернатива VPS.
 
 ## Completed Tasks
 | # | Task | Agent | Status | Files Changed / Evidence |
@@ -29,6 +31,7 @@ Post-review hardening + soft monetization (P0/P1/P2 завершено, дода
 | 17 | **P2-F** — documentation sync | Engineering | done | README.md, docs/GUIDE.md, .project/state/PROJECT_STATE.md, Makefile, config/settings.yaml |
 | 18 | **P3** — м'яка монетизація: MIT + opt-in `/support` | Engineering | done | `LICENSE` (MIT), `GET /support`, футер дашборду (i18n uk/en), `.env.example`, README §10, GUIDE §5.7, +5 тестів |
 | 19 | **P4** — публікація на GitHub | Engineering | done | `IhorMushak/digital-physiology-engine` (public), `[project.urls]`, `.github/FUNDING.yml`, CI-бейдж, README §14 Contributing, topics, опис |
+| 20 | **P5** — робочі донат-канали (Ko-fi створено) | Engineering | done | `79eac76` + Ko-fi-юзернейм виправлено з `ihormushak` (404) на `digital_psy_engine` (200) |
 
 ## In Progress
 (none)
@@ -36,9 +39,9 @@ Post-review hardening + soft monetization (P0/P1/P2 завершено, дода
 ## Pending Tasks
 | # | Task | Owner | Dependencies |
 |---|------|-------|--------------|
-| 1 | Увімкнути GitHub Sponsors у акаунті `IhorMushak` (Settings → Sponsors) | Founder | `.github/FUNDING.yml` вже у репо — кнопка з'явиться автоматично |
-| 2 | Створити Ko-fi/BTC-адресу, підставити в `DPE_SPONSOR_*` | Founder | після публікації — блокери для будь-якої донат-монетизації |
-| 3 | Публічний hosted-інстанс + Telegram-канал (тижневий дайджест стану) | Founder | п.2 — без трафіку донати не працюють |
+| 1 | Увімкнути GitHub Sponsors у акаунті `IhorMushak` (Settings → Sponsors) | Founder | `.github/FUNDING.yml` вже у репо — кнопка з'явиться автоматично; потрібен waitlist (UA не в списку виплат) |
+| 2 | Створити BTC-гаманець (адреса відома: `16PtcbaLTokaqVjKC1yFrkQfMSS3tcKThY`) | Founder | Ko-fi вже створено; BTC-гаманець — залишок цього пункту |
+| 3 | Публічний інстанс + Telegram-канал (тижневий дайджест стану) | Founder | п.2 — без трафіку донати не працюють |
 | 4 | Rate limiting на REST/WebSocket | Backend | перед production |
 | 5 | Dashboard/API auth (зараз публічні) | Backend | перед production |
 | 6 | Secrets rotation для webhook URL | DevOps | перед production |
@@ -81,9 +84,10 @@ Post-review hardening + soft monetization (P0/P1/P2 завершено, дода
 | `POST /alerts/test` | 200, severity INFO, title з drivers |
 | `uv build --wheel` | wheel зібрано; `license: MIT`, `[project.urls]` присутні у метаданих |
 | `git ls-remote origin` | доступ до `IhorMushak/digital-physiology-engine` — OK (push-права) |
+| Ko-fi сторінка | `ko-fi.com/digital_psy_engine` → HTTP 200, display name «Support Vansum», About-текст про DPE присутній, PayPal-кнопки в HTML (`PaypalButton`, `PayPalExpressCheckout`), gallery 200. Старий юзернейм `ko-fi.com/ihormushak` → **404** (виправлено) |
 
 ## Metrics
-- Commits: 9 (P0 + P1-A + P1-B + P2-C + P2-D + P2-E + P2-F + P3 + P4)
+- Commits: 10 (P0 + P1-A + P1-B + P2-C + P2-D + P2-E + P2-F + P3 + P4 + P5)
 - Tests: 189 (було 122 на початку рев'ю; +67 регресійних)
 - ruff findings: 142 → 0
 - mypy findings (strict): 158 → 0

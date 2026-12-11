@@ -448,17 +448,18 @@ DPE_CRYPTO_ADDRESS=bc1q...               # опціонально, BTC/USDT
 
 **Канали, які реально приймають донати з України** (перевірено у 2026-12):
 
-| Канал | Працює з UA | Комісія |
-|---|---|---|
-| Ko-fi + PayPal | ✅ | 0% на одноразові чайові |
-| BTC/USDT-гаманець | ✅ | лише комісія мережі |
-| monobank Jar | ✅ (UA-супортери) | 0% на поповнення з картки |
-| GitHub Sponsors | ❌ UA не в списку регіонів виплат | — |
-| Buy Me a Coffee / Stripe | ❌ Stripe не працює з UA | — |
+| Канал | Працює з UA | Комісія | Посилання |
+|---|---|---|---|
+| Ko-fi + PayPal | ✅ | 0% на одноразові чайові | [ko-fi.com/digital_psy_engine](https://ko-fi.com/digital_psy_engine) |
+| BTC/USDT-гаманець | ✅ | лише комісія мережі | `16PtcbaLTokaqVjKC1yFrkQfMSS3tcKThY` |
+| monobank Jar | ✅ (UA-супортери) | 0% на поповнення з картки | ще не створено |
+| GitHub Sponsors | ❌ UA не в списку регіонів виплат | — | waitlist / fiscal host |
+| Buy Me a Coffee / Stripe | ❌ Stripe не працює з UA | — | — |
 
 > **GitHub Sponsors:** Україна — не підтримуваний регіон виплат (Stripe). Способи:
 > waitlist на `github.com/sponsors` або fiscal host (Open Source Europe, Open Source Collective).
 > Поки це не зроблено, `.github/FUNDING.yml` з `ko_fi:`/`bitcoin:` показує робочі кнопки.
+> Ko-fi-сторінка вже створена: `ko-fi.com/digital_psy_engine` (display name «Support Vansum»).
 
 ---
 
