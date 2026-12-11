@@ -1,6 +1,6 @@
 # Project State
 
-## Last Updated: 2026-12-11T20:38:16Z
+## Last Updated: 2026-12-11T22:36:52Z
 
 ## Current Phase
 Post-review hardening + soft monetization + dashboard redesign completed (P0/P1/P2 завершено, додано
@@ -20,7 +20,7 @@ opt-in механізм підтримки). Репозиторій опублі
 | 6 | API layer (REST + WebSocket) | Backend Engineer | done | `src/dpe/api/main.py` — 12 GET + 1 POST REST + 1 WS + dashboard |
 | 7 | Dashboard | Frontend Engineer | done | `static/dashboard.html` |
 | 8 | Alerts system | Backend Engineer | done | `src/dpe/alerts/manager.py` + SSRF |
-| 9 | Test suite | QA Engineer | done | `tests/` — 190 тестів |
+| 9 | Test suite | QA Engineer | done | `tests/` — 203 тести |
 | 10 | Security review | Security Reviewer | done | SSRF, auth gate, CORS default-off, redaction |
 | 11 | **P0** — runnable in Docker / from a clean clone | Engineering | done | `ca77a6e` — packaging, Dockerfile, compose, config, accumulator/schema, polarity, docs |
 | 12 | **P1-A** — real market data, SSRF, test-endpoint gate | Engineering | done | `4f770d9` — Binance REST шляхи/формати, реальний OI, SSRF (DNS + numeric IP), auth, CORS |
@@ -36,6 +36,8 @@ opt-in механізм підтримки). Репозиторій опублі
 | 22 | Dashboard redesign: themes, composite ring, history ranges | Engineering | done | `21333ed` — light/dark теми, sticky sidebar, composite ring, radar, range-switch `live`/`1h`/`6h`/`24h`/`168`; leverage-картка показує реальні funding rate і longs share із `metadata`; відновлено `vs_*` i18n-ключі |
 | 23 | Dashboard live-details stabilization and accessibility sync | Engineering | done | `fbbca06` — збереження теми/мови в `localStorage` та anti-FOUC до першого рендера; `detailCache` зберігає останні реальні деталі без стирання fallback-only даними; stale-маркер для HTTP-помилок; синхронізація `aria-pressed`, `aria-label`, `:focus-visible` і `prefers-reduced-motion`; статусні слова через i18n; 190 тестів |
 | 24 | Remove legacy ingestion process | Engineering | done | `1099671` — видалено невикористовуваний legacy-модуль ingestion та 5 його тестів; background-цикл API лишається єдиним writer історії; тепер 190 тестів; ruff clean; mypy — 24 source files |
+| 25 | Background cycle owns open-interest persistence and alert evaluation | Engineering | done | `5b72011` — цикл після `_persist_history` пише live open interest у `open_interest` (PK `symbol + timestamp` дедупує) → stress рахує реальний `oi_change_pct`; alert-правила оцінюються в циклі (`check()` + async dispatch у try/except), REST-оцінювання лишається, дедуп — per-rule cooldown singleton; `ws_manager` задокументовано як «not wired»; +3 тести, 190 → 193 |
+| 26 | Asymmetric dwell gate for state transitions (2B) | Engineering | done | `d1de697` — ескалація негайна (`escalation_dwell_seconds` = 0, `min_consecutive` не вимагається), відновлення — `recovery_dwell_seconds` = 60 **і** 2 послідовні кандидати; параметри в `StateMachineConfig` + `config/settings.yaml`; легаси `min_time_in_state` (deprecated) лишається симетричним gate при явній передачі; гейт рухає лише background-цикл, `/state` віддає гейтований стан; +10 тестів, 193 → 203 |
 
 ## In Progress
 (none)
@@ -66,17 +68,18 @@ opt-in механізм підтримки). Репозиторій опублі
 | 7 | `/alerts/test`: `secrets.compare_digest`; у production без ключа — 503 | Незахищений POST недоступний у production ніколи |
 | 8 | CORS вимкнено за замовчуванням, вмикається `DPE_CORS_ORIGINS` | Safe default; dashboard served з того самого origin |
 | 9 | Live snapshot кеш TTL = `update_interval` під `asyncio.Lock`; `DataAccumulator` — singleton із thread-local з'єднаннями | Не бити по Binance на кожен poll dashboard; без витоку з'єднань |
-| 10 | `StateClassifier`: `min_time_in_state` (60 с) + `min_consecutive` (2) реально застосовуються | Захист від flapping станів |
+| 10 | `StateClassifier`: асиметричний gate — ескалація негайна (`escalation_dwell_seconds` = 0), відновлення потребує `recovery_dwell_seconds` (60 с) **і** `min_consecutive` (2); гейт рухає лише background-цикл | Захист від flapping станів без затримки ескалації |
 | 11 | Activity = відносна до baseline (ratio 1 → 50, подвоєння → +25) | Абсолютний volume не порівнянний між символами та режимами ринку |
 | 12 | Causal graph: реальне часове вікно й реальні лаги, `min_samples=10`, `min_abs_correlation=0.3` | Не показати кореляцію, вираховану з «псевдочасу» |
 | 13 | `mypy --strict` залишається strict; виправлення — анотаціями, не послабленням конфігу | Типова дисципліна — не декоративна |
 | 14 | CI: два job-и — `quality` (pytest + ruff + ruff format + mypy) та `docker` (build + `/health` smoke) | Раннє виявлення регресій та зламаного образу |
 | 15 | Ліцензія MIT + підтримка лише через opt-in змінні (`DPE_SPONSOR_*`, `DPE_CRYPTO_ADDRESS`) | Донати не мають блокувати ядро; self-host не показує нікого; посилання валідуються на сервері |
+| 16 | Background-цикл — єдиний writer історії, `open_interest` та тригер alert-правил; `ws_manager` лишається не підключеним | Один процес, один writer; cooldown дедуплює цикл і REST; підключення WS — окреме product-рішення |
 
 ## Verification Evidence
 | Check | Result |
 |-------|--------|
-| `pytest -q` | 190 passed, 143 warnings in 2.71s (2026-12-11) |
+| `pytest -q` | 203 passed, 203 warnings in 2.91s (2026-12-11) |
 | `fbbca06` dashboard verification | `node --check` обох inline-блоків — OK; runtime `GET /` — HTTP 200 (85 531 bytes) |
 | `ruff check src/ tests/` | All checks passed! |
 | `ruff format --check src/ tests/` | 36 files already formatted |
@@ -91,10 +94,12 @@ opt-in механізм підтримки). Репозиторій опублі
 | `git ls-remote origin` | доступ до `IhorMushak/digital-physiology-engine` — OK (push-права) |
 | Ko-fi сторінка | `ko-fi.com/digital_psy_engine` → HTTP 200, display name «Support Vansum», About-текст про DPE присутній, PayPal-кнопки в HTML (`PaypalButton`, `PayPalExpressCheckout`), gallery 200. Старий юзернейм `ko-fi.com/ihormushak` → **404** (виправлено) |
 | `1099671` legacy-ingestion removal | `pytest -q` — 190 passed, 143 warnings; `ruff check src/ tests/` — All checks passed!; `ruff format --check src/ tests/` — 36 files already formatted; `mypy src/` — no issues in 24 source files; `from dpe.api.main import app` — API_IMPORT=OK |
+| `5b72011` background-cycle OI + alerts | independent review: `pytest -q` — 193 passed, 164 warnings; runtime `GET /` — HTTP 200; OI-рядки пишуться в БД циклом; `ws_connected=false` у рантаймі |
+| `d1de697` asymmetric dwell gate (2B) | independent review + повторний прогін у цій сесії: `pytest -q` — 203 passed, 203 warnings in 2.91s; `ruff check src/ tests/` — All checks passed!; `ruff format --check src/ tests/` — 36 files already formatted; `mypy src/` — no issues in 24 source files; runtime `GET /` — HTTP 200 |
 
 ## Metrics
-- Commits: 14 (P0 + P1-A + P1-B + P2-C + P2-D + P2-E + P2-F + P3 + P4 + P5 + background ingestion + dashboard redesign + dashboard live-details stabilization + legacy ingestion removal)
-- Tests: 190 (122 + 68 регресійних)
+- Commits: 16 (P0 + P1-A + P1-B + P2-C + P2-D + P2-E + P2-F + P3 + P4 + P5 + background ingestion + dashboard redesign + dashboard live-details stabilization + legacy ingestion removal + background-cycle OI/alerts + asymmetric dwell gate)
+- Tests: 203 (122 + 81 регресійних)
 - ruff findings: 142 → 0
 - mypy findings (strict): 158 → 0
 - REST endpoints: 13 (12 GET + 1 POST) + 1 WebSocket

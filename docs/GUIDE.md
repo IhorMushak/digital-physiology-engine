@@ -69,20 +69,20 @@ uv sync --frozen
 # 5. (опційно) Встанови пакет у editable режимі
 uv pip install -e .
 
-# 6. Запусти тести — має бути 190 passed
+# 6. Запусти тести — має бути 203 passed
 uv run pytest -v
 # або
 make test
 
 # Очікуваний вивід:
-# 190 passed, 143 warnings in ~3s
+# 203 passed, 203 warnings in ~3s
 # warnings — DeprecationWarning для datetime.utcnow() (не критично)
 
 # 7. Перевір лінт, форматування та типи
 uv run ruff check src/ tests/
 uv run ruff format --check src/ tests/
 uv run mypy src/
-# → All checks passed! / 37 files already formatted / Success: no issues found
+# → All checks passed! / 36 files already formatted / Success: no issues found
 ```
 
 **Що відбувається при `uv sync`:**
@@ -217,6 +217,7 @@ curl -s $BASE/state | jq
 #   "time_in_state": 12.34,      # секунди
 #   "timestamp": 1724670000000
 # }
+# Стан — гейтований: його рахує background-цикл, REST-полінг гейт не просуває.
 
 # 5. Alerts — порожньо на старті
 curl -s "$BASE/alerts?limit=10" | jq
@@ -379,6 +380,11 @@ curl -s -X POST http://localhost:8014/alerts/test | jq .alert_id  # теж ст�
 # Але state-triggered alerts (TENSION/STRESS/SHOCK) — з тим самим cooldown
 ```
 
+Правила стану оцінюються у **background-циклі** (після запису історії) і додатково на
+`GET /vital_signs` / `GET /state`. Обидва шляхи ділять один `AlertManager`, тому per-rule
+cooldown прибирає дублікати: один і той самий rule_id не створює новий alert до спливу
+cooldown, навіть якщо спрацював у циклі, а REST-полінг пішов у той самий час.
+
 ### 5.5 API Key для POST /alerts/test
 
 ```bash
@@ -474,7 +480,7 @@ DPE_CRYPTO_ADDRESS=bc1q...               # опціонально, BTC/USDT
 |---|---|---|---|---|
 | **Liquidity** | Глибока книга, вузький спред | Нейтрально | Ліквідність зникла, спред розлетівся | **HIGH** |
 | **Volatility** | Штиль | Нейтрально | Екстремальна волатильність | **HIGH** |
-| **Stress** | Спокій | Нейтрально | Масові ліквідації | HIGH |
+| **Stress** | Спокій | Нейтрально | Масові ліквідації / різка зміна open interest | HIGH |
 | **Leverage** | Низьке плече | Нейтрально | Перекредитовано | HIGH |
 | **Fear** | Extreme Greed | Neutral | Extreme Fear | HIGH |
 | **Activity** | Активність = власний baseline | Нейтрально | Активність вдвічі вища за baseline | HIGH |
@@ -486,6 +492,13 @@ DPE_CRYPTO_ADDRESS=bc1q...               # опціонально, BTC/USDT
 > (якщо їх ≥10), інакше — середнє за хвилиною з 24h ticker. Ratio 1 → 50 балів,
 > кожне подвоєння → +25. Без baseline компонент лишається нейтральним (50),
 > а не «нульовим» (щоб не вигадувати «ринок мертвий»).
+>
+> **Stress** складається з liquidation velocity (40%), зміни open interest (30%) і
+> spread widening (30%). Background-цикл зберігає live-значення open interest у БД
+> (`open_interest`, ключ `symbol + timestamp`), тому `oi_change_pct` стає реальним виміром
+> після щонайменше двох циклів. Ліквідації в поточному рантаймі не записує жоден компонент
+> (таблиця `liquidations` порожня), тому liquidation-velocity лишається 0 — стрес-скор
+> не відображає каскад ліквідацій.
 
 Усі 6 — реальні калькулятори (`leverage` — з funding rate + L/S ratio).
 Fallback 50 / "Neutral" лишається **лише** тоді, коли дані недоступні або калькулятор кинув помилку.
@@ -519,8 +532,12 @@ composite = 0.20*liquidity + 0.15*volatility + 0.25*stress
 - `HEALTHY → TENSION` при `≥40`, але `TENSION → HEALTHY` лише при `<20` (потрібне стале покращення)
 - `TENSION → STRESS` при `≥60`, але `STRESS → TENSION` при `<40`
 - `STRESS → SHOCK` при `≥80`, але `SHOCK → STRESS` при `<60`
-- Мінімум 60с у стані перед будь-яким переходом (`state_machine.min_time_in_state` у `config/settings.yaml`)
-- Перехід виконується лише після **2 послідовних** оцінок у новому стані (`min_consecutive`)
+
+**Асиметричний gate переходів** (2B, `d1de697`):
+- **Ескалація** (важчий кандидат) — одразу на першій оцінці: `state_machine.escalation_dwell_seconds` = 0 за замовчуванням, `min_consecutive` не вимагається.
+- **Відновлення** (легший кандидат) — лише після `state_machine.recovery_dwell_seconds` (дефолт **60 с**) у поточному стані **і** `min_consecutive` (**2**) послідовних оцінок того самого кандидата.
+- Гейт рухає **лише** background-цикл: `GET /state` віддає гейтований стан з останнього циклу, а REST-полінг гейт не просуває (`GET /vital_signs` класифікує напряму для свого alert-check).
+- Легаси-ключ `state_machine.min_time_in_state` (60 с) лишається deprecated: якщо передати його явно в `StateClassifier(...)`, діє симетричний gate для обох напрямків.
 
 Перевір поточний стан:
 ```bash
@@ -637,6 +654,18 @@ curl -s https://fapi.binance.com/fapi/v1/ping | jq
 # тому GET /health → ws_connected залишається false, а BINANCE_FUTURES_WS
 # у дефолтному запуску на живі дані не впливає.
 ```
+
+Що робить background-цикл за один прохід (`src/dpe/api/main.py`):
+
+1. оновлює кеш live snapshot (Binance Futures REST + Fear & Greed);
+2. рахує 6 vital signs (`_compute_vital_signs`);
+3. оцінює стан через асиметричний gate (`evaluate_transition`) і пише `vital_signs_history` / `state_history`;
+4. зберігає live open interest у `open_interest` (щоб наступні цикли рахували реальну зміну OI);
+5. перевіряє alert-правила і запускає async dispatch.
+
+Тому background-цикл — єдиний writer історії та OI, а alert-правила спрацьовують навіть без
+відкритого дашборду. WS manager лишається «not wired» — це відкрите product-рішення (слайс 4),
+а не регресія.
 
 ### uv не знайдено
 

@@ -4,7 +4,7 @@
 
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115-green)
-![Tests 190 passed](https://img.shields.io/badge/tests-190%20passed-brightgreen)
+![Tests 203 passed](https://img.shields.io/badge/tests-203%20passed-brightgreen)
 ![mypy strict](https://img.shields.io/badge/mypy-strict%20clean-brightgreen)
 ![ruff](https://img.shields.io/badge/ruff-clean-brightgreen)
 ![License MIT](https://img.shields.io/badge/license-MIT-blue)
@@ -42,7 +42,7 @@
 |---|---|---|---|---|
 | **Liquidity** | Глибина книги, spread, volume | Ліквідність є (healthy) | Ліквідність зникла | Order book depth, trades |
 | **Volatility** | ATR-подібна метрика по klines | Спокійно | Турбулентність | Klines 1m/1h |
-| **Stress** | Ліквідації + funding extremes | Спокійно | Масові ліквідації | Liquidations, funding rate |
+| **Stress** | Ліквідації + зміна open interest | Спокійно | Масові ліквідації / різкий рух OI | Liquidations, open interest |
 | **Leverage** | OI / volume, funding | Консервативно | Перекредитовано | Open interest, funding |
 | **Fear** | Fear & Greed + L/S ratio | Greed | Extreme Fear | Alternative.me, L/S ratio |
 | **Activity** | Кількість угод, volume, OI Δ | Норма | Екстремальна активність | Trades, klines, OI |
@@ -70,9 +70,14 @@ HEALTHY ──(≥40)──▶ TENSION ──(≥60)──▶ STRESS ──(≥8
                                         └────(<60)──────────┘
 ```
 Гістерезис запобігає flapping: ескалація важча, відновлення потребує сталого покращення.
-Перехід виконується лише коли виконані **обидва** захисти: новий стан спостерігається
-`min_consecutive` (дефолт **2**) оцінки підряд **і** поточний стан тримається не менше
-`min_time_in_state` (дефолт **60 с**) — див. `src/dpe/state_machine/classifier.py`.
+Асиметричний gate переходів (2B, `d1de697`): **ескалація** застосовується одразу на першій
+оцінці (`escalation_dwell_seconds` = 0, `min_consecutive` не вимагається), **відновлення** — лише
+після `recovery_dwell_seconds` (дефолт **60 с**) у поточному стані **і** `min_consecutive`
+(дефолт **2**) послідовних оцінок того самого нижчого кандидата. Гейт рухає **лише**
+background-цикл: `GET /state` віддає гейтований стан з останнього циклу, а REST-полінг гейт
+не просуває. Легаси-ключ `min_time_in_state` (deprecated) лишається: якщо передати його явно в
+`StateClassifier(...)`, діє симетричний gate для обох напрямків — див.
+`src/dpe/state_machine/classifier.py`.
 
 ---
 
@@ -212,8 +217,8 @@ npx wscat -c ws://localhost:8014/ws/vital_signs
 | `GET` | `/health` | Health check | ні | `{status, ws_connected, symbols_monitored, last_vital_signs_update, last_state_check}` |
 | `GET` | `/symbols` | Моніторів символи (10) | ні | `{symbols: string[], count: 10}` |
 | `GET` | `/support` | Посилання на добровільну підтримку (donations) | ні | `{sponsor_url, sponsor_label, crypto_address}` (порожні, якщо не налаштовано) |
-| `GET` | `/vital_signs` | 6 vital signs 0–100 | ні | `{liquidity, volatility, stress, leverage, fear, activity, timestamp}` |
-| `GET` | `/state` | Стан організму + composite + time_in_state | ні | `{state: HEALTHY\|TENSION\|STRESS\|ACUTE_SHOCK, composite_score, time_in_state, timestamp}` |
+| `GET` | `/vital_signs` | 6 vital signs 0–100 (пряма класифікація; гейт переходів не рухається) | ні | `{liquidity, volatility, stress, leverage, fear, activity, timestamp}` |
+| `GET` | `/state` | Гейтований стан з останнього background-циклу + composite + time_in_state | ні | `{state: HEALTHY\|TENSION\|STRESS\|ACUTE_SHOCK, composite_score, time_in_state, timestamp}` |
 | `GET` | `/vital_signs/history` | Історія vital signs. Query: `hours=1..168` | ні | `{points: [...], interval_seconds, hours, count}` |
 | `GET` | `/state/history` | Історія станів. Query: `hours=1..168` | ні | `{points: [...], interval_seconds, hours, count}` |
 | `GET` | `/tickers` | Live 24h-тикери BTC/ETH/SOL (Binance REST) | ні | `{BTCUSDT: {...}, ETHUSDT: {...}, SOLUSDT: {...}}` |
@@ -327,7 +332,10 @@ state_machine:       # гістерезис — різні пороги для �
   shock_to_stress: 60     # відновлення: треба <60
   stress_to_tension: 40
   tension_to_healthy: 20
-  min_time_in_state: 60   # мінімум секунд у стані перед переходом
+  # Асиметричний gate (2B): ескалація — одразу, відновлення — після dwell + 2 оцінок
+  escalation_dwell_seconds: 0
+  recovery_dwell_seconds: 60
+  min_time_in_state: 60   # deprecated: діє лише при явній передачі в StateClassifier(...)
 
 alerts:
   min_interval_seconds: 300
@@ -335,9 +343,10 @@ alerts:
   discord_webhook: ""
 ```
 
-Додатково: перехід вимагає ще й `min_consecutive` (дефолт **2**) послідовних оцінок
-у новому стані — це константа `StateClassifier._MIN_CONSECUTIVE` (конструктор
-`StateClassifier(min_consecutive=...)` дозволяє її перевизначити в тестах).
+Асиметричний gate переходів: **ескалація** застосовується одразу (`escalation_dwell_seconds` = 0,
+`min_consecutive` не вимагається), **відновлення** — лише після `recovery_dwell_seconds` (дефолт
+**60 с**) у поточному стані **і** `min_consecutive` (дефолт **2**) послідовних оцінок того самого
+кандидата. Гейт рухає лише background-цикл. Деталі — у §1 та `docs/GUIDE.md` §6.2.
 
 Composite weights (`src/dpe/config.py`): `liquidity 0.20, volatility 0.15, stress 0.25, leverage 0.15, fear 0.15, activity 0.10` (сума = 1.0, валідується).
 
@@ -357,7 +366,7 @@ Data → Processing → Presentation
 | | `ExternalApiPoller` | `src/dpe/ingestion/ws_manager.py` | Fear & Greed, CoinGecko (кожні 30 хв) |
 | | `DataAccumulator` | `src/dpe/ingestion/accumulator.py` | SQLite WAL, thread-local з'єднання, singleton у процесі |
 | **Processing** | `Vital Signs Engine` | `src/dpe/vital_signs/` | 6 калькуляторів 0–100 + fallback 50 |
-| | `StateClassifier` | `src/dpe/state_machine/classifier.py` | Composite + гістерезис + dwell-time + `evaluate_transition()` |
+| | `StateClassifier` | `src/dpe/state_machine/classifier.py` | Composite + гістерезис + асиметричний gate (`evaluate_transition()`) |
 | | `Causal Graph` | `src/dpe/causal_graph/` | Кореляції в реальному часі (`window_seconds`, `lag_seconds`) |
 | | `Narrative Engine` | `src/dpe/narrative/` | Людські пояснення стану |
 | **Presentation** | `FastAPI` | `src/dpe/api/main.py` | 12 GET + 1 POST REST + 1 WS ендпоінт |
@@ -366,10 +375,13 @@ Data → Processing → Presentation
 
 **Ingestion — фактична схема:**
 - **Background-цикл у lifespan FastAPI** — кожні `update_interval` (дефолт 10 с) бере живий
-  snapshot, рахує 6 vital signs, класифікує стан і сам пише `vital_signs_history` /
-  `state_history` — окремий ingestion-процес не потрібен
-- **SQLite (WAL)** — накопичені ліквідації, 1m свічки та історія OI; `GET /vital_signs/history`
-  і `GET /state/history` читають саме цю історію
+  snapshot, рахує 6 vital signs, оцінює стан через асиметричний gate і сам пише
+  `vital_signs_history` / `state_history`, зберігає live open interest у `open_interest` та
+  перевіряє alert-правила — окремий ingestion-процес не потрібен
+- **SQLite (WAL)** — історія vital signs і станів, а також open interest (по одному запису на
+  цикл, ключ `symbol + timestamp`); `GET /vital_signs/history` і `GET /state/history` читають саме
+  цю історію. `klines`, `trades` і `liquidations` у поточному рантаймі не наповнюються —
+  writer-а для них немає, поки WS manager не підключено
 - **Live snapshot** — order book, klines, funding, OI, L/S, 24h ticker, Fear & Greed з публічних
   Binance REST (кеш TTL = `update_interval`, під `asyncio.Lock`) — тож API працює «з нуля»
   без накопиченої історії
@@ -395,6 +407,7 @@ Data → Processing → Presentation
 | `rule_vital_liquidity_critical` | `liquidity > 80` | CRITICAL |
 
 - **Cooldown:** `min_interval_seconds` (дефолт 300с) на правило — перевіряється в `check()` перед `should_fire`.
+- **Де оцінюються:** background-цикл (після запису історії) + `GET /vital_signs` / `GET /state`. Обидва шляхи ділять один `AlertManager`, тому cooldown прибирає дублікати.
 - **Dispatch:** `async dispatch()` через `httpx.AsyncClient` (timeout 5с, `follow_redirects=False`), не кидає винятків, ставить `delivered` / `delivery_error`.
 - **Два канали:** generic webhook (`ALERT_WEBHOOK_URL`) + Discord webhook (`ALERT_DISCORD_WEBHOOK`) — відправляє в обидва, якщо задані.
 - **SSRF захист** (двоповерховий):
@@ -435,7 +448,7 @@ curl -X POST http://localhost:8014/alerts/test -H "X-API-Key: $DPE_API_KEY" | jq
 | `make install` / `uv sync --frozen` | Встановити залежності за `uv.lock` |
 | `make dev` | Запуск з reload на 8000 (`dpe.api.main:app`) |
 | `uv run uvicorn dpe.api.main:app --app-dir src --port 8014 --reload` | Запуск на 8014 (LIVE) |
-| `make test` / `uv run pytest -v` | 190 тестів (pytest + pytest-asyncio) |
+| `make test` / `uv run pytest -v` | 203 тестів (pytest + pytest-asyncio) |
 | `make test-cov` | З покриттям |
 | `make lint` | `ruff check src/ tests/` |
 | `make lint-fix` | `ruff check --fix` |
@@ -447,7 +460,7 @@ curl -X POST http://localhost:8014/alerts/test -H "X-API-Key: $DPE_API_KEY" | jq
 | `make clean` | Видалити `__pycache__`, `.mypy_cache` тощо |
 
 ```bash
-uv run pytest -q                    # 190 passed
+uv run pytest -q                    # 203 passed
 uv run ruff check src/ tests/       # All checks passed
 uv run ruff format --check src/ tests/
 uv run mypy src/                    # Success: no issues found in 24 source files
@@ -567,7 +580,7 @@ digital-physiology-engine/
 │   │   ├── activity.py       # score відносно baseline ринку
 │   │   └── __init__.py       # DEFAULT_THRESHOLDS
 │   ├── state_machine/
-│   │   ├── classifier.py     # StateClassifier + hysteresis + dwell-time
+│   │   ├── classifier.py     # StateClassifier + hysteresis + асиметричний gate
 │   │   └── models.py
 │   ├── causal_graph/         # кореляції між vital signs (реальні лаги)
 │   ├── narrative/            # пояснення стану
@@ -576,7 +589,7 @@ digital-physiology-engine/
 │   ├── api/
 │   │   └── main.py           # FastAPI: 12 GET + 1 POST REST + 1 WS + dashboard
 │   └── dashboard/            # (static обслуговується з /static)
-├── tests/                    # 190 тестів
+├── tests/                    # 203 тести
 │   ├── test_api.py           # health, symbols, vital_signs, state, alerts, ws
 │   ├── test_alerts.py        # check, dispatch, cooldown
 │   ├── test_background_ingestion.py # background history writer
@@ -586,7 +599,7 @@ digital-physiology-engine/
 │   ├── test_models.py
 │   ├── test_rest_poller.py   # Binance Futures REST формат
 │   ├── test_ssrf.py          # webhook SSRF checks
-│   ├── test_state_machine.py # гістерезис, dwell-time, min_consecutive
+│   ├── test_state_machine.py # гістерезис, асиметричний gate, min_consecutive
 │   └── test_vital_signs.py   # polarity, activity baseline, fear inversion
 ├── data/
 │   └── dpe.db                # SQLite WAL (створюється автоматично)
@@ -645,8 +658,8 @@ uv run mypy src/                    # типи (strict)
 **Правила:**
 - `mypy` лишається `strict` — не послаблюйте конфіг, анотуйте типи.
 - Не додавайте вигаданих ринкових даних: OI/стан беруться з реальних джерел Binance.
-- `min_time_in_state` і `min_consecutive` застосовуються в класифікаторі — не вимикайте їх
-  без тестів на регресію.
+- Асиметричний gate переходів не вимикайте без тестів на регресію: ескалація — одразу,
+  відновлення — після `recovery_dwell_seconds` і `min_consecutive` послідовних оцінок.
 - Зміни конфігурації → `.env.example` + `docs/GUIDE.md` + `README.md` (§5).
 - Не комітьте `.env`, БД (`data/`) чи ключі.
 
