@@ -2,61 +2,71 @@
 
 ## Status: Complete
 ## Author: Solution Architect
-## Date: 2026-08-26
+## Date: 2026-12-11
 
 ---
 
 ## 1. System Overview
 
-Digital Physiology Engine (DPE) monitors Binance as a living organism with interconnected subsystems.
-Instead of tracking individual assets, it tracks the **health of the entire market ecosystem**.
+Digital Physiology Engine (DPE) monitors Binance Futures as a living organism with interconnected subsystems. Instead of tracking individual assets, it calculates six stress-oriented vital signs, classifies the organism state, derives causal relationships from the stored history, and exposes the result through a FastAPI API and a browser dashboard.
+
+The implemented runtime has one FastAPI process. Its lifespan starts the background cycle that refreshes market data, computes the vital signs, classifies the state and writes the history tables. There is no separate ingestion process.
 
 ```mermaid
 graph TB
-    subgraph "Data Layer"
-        BWS["Binance WebSocket<br/>(trades, depth, klines, liquidations)"]
-        BREST["Binance REST<br/>(funding rates, open interest, L/S ratio)"]
-        EXT["External APIs<br/>(Fear&Greed, CoinGecko)"]
+    subgraph "Market data (public endpoints)"
+        BF["Binance Futures REST<br/>depth, klines, ticker, OI, funding, L/S"]
+        FNG["Alternative.me<br/>Fear & Greed"]
     end
 
-    subgraph "Processing Layer"
-        NORM["Normalizer<br/>Raw → Accumulated"]
-        VS["Vital Signs Engine<br/>6 subsystem scores"]
-        SM["State Machine<br/>HEALTHY → TENSION → STRESS → SHOCK"]
-        CG["Causal Graph<br/>subsystem interactions"]
-        NE["Narrative Engine<br/>human-readable explanations"]
+    subgraph "Storage"
+        ACC[("DataAccumulator<br/>SQLite WAL")]
     end
 
-    subgraph "Presentation Layer"
-        API["FastAPI REST<br/>/api/v1/*"]
-        WSS["WebSocket Server<br/>/ws/*"]
-        DASH["Dashboard<br/>HTML + Chart.js"]
-        ALERT["Alert System<br/>webhooks"]
+    subgraph "Processing (FastAPI lifespan)"
+        LIVE["_fetch_live_snapshot<br/>cached live snapshot"]
+        BG["Background cycle<br/>_compute_vital_signs"]
+        VS["6 vital-sign calculators<br/>higher = worse"]
+        SM["StateClassifier<br/>hysteresis thresholds"]
+        CG["Causal graph<br/>Pearson correlation + lags"]
+        NE["Narrative engine<br/>state explanation"]
+        ALERT["AlertManager<br/>rules, cooldown, webhooks"]
     end
 
-    BWS --> NORM
-    BREST --> NORM
-    EXT --> NORM
-    NORM --> VS
+    subgraph "Presentation"
+        API["FastAPI REST<br/>12 GET + 1 POST"]
+        WSS["WebSocket<br/>/ws/vital_signs"]
+        DASH["Dashboard<br/>static/dashboard.html"]
+    end
+
+    BF --> LIVE
+    FNG --> LIVE
+    LIVE --> BG
+    ACC --> BG
+    BG --> VS
     VS --> SM
-    VS --> CG
+    SM --> CG
     SM --> NE
+    SM --> ALERT
     VS --> API
     SM --> API
     CG --> API
     NE --> API
+    ALERT --> API
     API --> WSS
     WSS --> DASH
-    SM --> ALERT
+    API --> DASH
 ```
 
-### Key Design Decisions
+### Key design decisions
 
-- **Binance as single organism** — MVP monitors 10 USDT-M futures symbols
-- **6 Vital Signs** — each subsystem scored 0-100 (100 = most stressed)
-- **Composite score** — weighted combination driving state classification
-- **Hysteresis** — different thresholds for escalation vs recovery (prevents flapping)
-- **SQLite MVP** — ready to migrate to PostgreSQL/TimescaleDB
+- **Binance Futures as the monitored organism** — the configured universe contains 10 USDT-M futures symbols.
+- **One stress scale** — all six vital signs use `0–100`, where higher always means worse. Liquidity is the inverse of market health: a deep, tight book scores low, while a thin or wide book scores high.
+- **Weighted composite** — the six scores form one 0–100 stress score that drives state classification.
+- **Hysteresis** — escalation and recovery thresholds differ, so a state does not flap on a single borderline sample. The classifier additionally implements a dwell-time and consecutive-evaluation gate in `evaluate_transition()` (see §2.2.2 for the runtime behaviour).
+- **History is owned by the API background cycle** — `_compute_vital_signs()` is shared by the background cycle and the REST endpoints, and `_persist_history()` is the single writer of `vital_signs_history` and `state_history` (`48549bc`).
+- **SQLite WAL for the MVP** — persisted time series and state history, with a thread-local connection per worker thread.
+- **Single-container deployment** — FastAPI, the background cycle and the static dashboard run in the same container.
 
 ---
 
@@ -64,291 +74,227 @@ graph TB
 
 ### 2.1 Data Layer (`src/dpe/ingestion/`)
 
-**Responsibility**: Raw data acquisition from Binance and external APIs.
+| Component | File | Responsibility |
+|-----------|------|----------------|
+| `DataAccumulator` | `ingestion/accumulator.py` | SQLite WAL storage, schema initialization/migration, thread-local connections, time-series queries |
+| `BinanceWebSocketManager` | `ingestion/ws_manager.py` | Binance Futures public/market WebSocket connections and subscriptions |
+| `BinanceRESTPoller` | `ingestion/ws_manager.py` | Binance Futures REST: klines, funding, OI, long/short and taker ratios, 24h ticker |
+| `ExternalApiPoller` | `ingestion/ws_manager.py` | Alternative.me Fear & Greed and CoinGecko trending helpers |
+| Schema | `ingestion/schema.sql` | DDL for market data, vital-signs history, state history, alerts and maintenance views |
 
-| Source | Protocol | Data | Frequency |
-|--------|----------|------|-----------|
-| Binance WS `/public/ws` | WebSocket | Aggregated trades, partial book depth | Real-time |
-| Binance WS `/market/ws` | WebSocket | Liquidations, klines | Real-time |
-| Binance REST `/fapi/v1` | HTTP polling | Funding rates, open interest | Every 5 min |
-| Binance REST `/futures/data` | HTTP polling | Long/short ratio, taker volume | Every 5 min |
-| Alternative.me | HTTP polling | Fear & Greed Index | Every 30 min |
-| CoinGecko | HTTP polling | Trending coins | Every 30 min |
+**Runtime data sources.** The FastAPI lifespan starts only the background cycle (`src/dpe/api/main.py`); it does not call `ws_manager.start()` and does not run the REST/external pollers. The cycle therefore acquires market data through `_fetch_live_snapshot()` in `src/dpe/api/main.py`, which calls public Binance Futures REST endpoints (order-book depth, 1m klines, 24h ticker, open interest, funding/premium index, long/short ratio) and the Alternative.me Fear & Greed endpoint. The accumulator supplies the series that were already persisted: recent liquidations (5 min), 1m klines (1 h) and open-interest history (1 h).
 
-**Rate budget**: ~500 weight/min of 6000 available (8.3%).
-
-**Components**:
-- `BinanceWsManager` — manages WebSocket connections with reconnection
-- `BinanceRestPoller` — HTTP polling with rate limit tracking
-- `ExternalPoller` — external API polling
-- `Accumulator` — maintains sliding windows of recent data in memory
+The WebSocket manager and the two pollers remain available as reusable components in `src/dpe/ingestion/ws_manager.py`, but nothing in `src/` starts them or writes the raw-market tables. Consequently `GET /health` reports `ws_connected=false` in the default runtime, and the raw series (`klines`, `trades`, `liquidations`, …) stay empty until a component writes them — the vital signs are then computed from the cached live snapshot.
 
 ### 2.2 Processing Layer
 
-#### 2.2.1 Normalizer (`src/dpe/ingestion/normalizer.py`)
-Converts raw market events into normalized, accumulation-ready formats.
+#### 2.2.1 Vital signs (`src/dpe/vital_signs/`)
 
-#### 2.2.2 Vital Signs Engine (`src/dpe/vital_signs/`)
-Calculates 6 subsystem scores (0-100).
+| Vital sign | File | Main inputs | Meaning of a higher score |
+|------------|------|-------------|-----------------------------|
+| Liquidity | `liquidity.py` | order-book spread and depth | worse liquidity / thinner book |
+| Volatility | `volatility.py` | realized volatility from 1m klines | more volatile market |
+| Stress | `stress.py` | liquidation velocity, OI change, spread-widening component (currently a placeholder) | more systemic stress |
+| Leverage | `leverage.py` | funding rate, long/short imbalance | more leverage risk |
+| Fear | `fear.py` | Fear & Greed index and history | more fear (the raw F&G index is inverted) |
+| Activity | `activity.py` | volume/trade baseline from klines and ticker, trade events | busier, less typical market |
 
-| Vital Sign | Data Sources | Score Direction |
-|------------|-------------|-----------------|
-| **Liquidity** | Order book depth, spread, trade volume | LOW = bad (0=worst) |
-| **Volatility** | Kline ranges, ATR-like measure | HIGH = bad (100=worst) |
-| **Stress** | Liquidation volume, funding rate extremes | HIGH = bad |
-| **Leverage** | Open interest vs volume, funding rates | HIGH = bad |
-| **Fear** | Fear & Greed Index, long/short ratio | HIGH = bad |
-| **Activity** | Trade count, volume, OI changes | HIGH = bad |
+All six calculators return a `VitalSign` with score, label, components, metadata and calculation timestamp. The universal convention is **higher = worse**. This includes Liquidity: the implementation computes market health and then returns `100 - health`. Activity is relative to the market's own baseline (ratio 1 → 50 points, every doubling → +25 points) and stays neutral (50) when no baseline is available.
 
-#### 2.2.3 State Machine (`src/dpe/state_machine/`)
-Classifies overall organism state based on composite score.
+If a calculator raises, `_compute_vital_signs()` substitutes a neutral `VitalSign` with score 50 and `metadata={"fallback": True}`; no market value is invented.
 
-#### 2.2.4 Causal Graph (`src/dpe/causal_graph/`)
-Tracks how subsystems influence each other over time.
+#### 2.2.2 State classifier (`src/dpe/state_machine/classifier.py`)
 
-#### 2.2.5 Narrative Engine (`src/dpe/narrative/`)
-Generates human-readable explanations of state changes.
+The classifier calculates the weighted composite and maps it to:
 
-### 2.3 Presentation Layer
+```text
+HEALTHY → TENSION → STRESS → ACUTE_SHOCK
+```
 
-#### 2.3.1 REST API (`src/dpe/api/`)
-FastAPI endpoints for dashboard and external consumers.
+Default composite weights:
 
-#### 2.3.2 WebSocket Server (`src/dpe/api/ws.py`)
-Real-time push of vital signs and state changes to dashboard.
+```text
+0.20 Liquidity + 0.15 Volatility + 0.25 Stress
++ 0.15 Leverage + 0.15 Fear + 0.10 Activity
+```
 
-#### 2.3.3 Dashboard (`src/dpe/dashboard/`)
-HTML + Chart.js live dashboard showing vital signs gauges and state timeline.
+`classify_state()` applies a state-dependent hysteresis on top of the candidate thresholds 40 / 60 / 80:
 
-#### 2.3.4 Alerts (`src/dpe/alerts/`)
-Webhook-based alerting on state changes (Discord, generic).
+- `HEALTHY` → `TENSION` at `>= 40`;
+- `TENSION` → `HEALTHY` only at `< 20`, `TENSION` → `STRESS` at `>= 60`;
+- `STRESS` → `TENSION` only at `< 40`, `STRESS` → `ACUTE_SHOCK` at `>= 80`;
+- `ACUTE_SHOCK` → `STRESS` only at `< 60`.
+
+`evaluate_transition()` adds the stricter transition gate:
+
+- `min_time_in_state = 60` seconds (`state_machine.min_time_in_state`);
+- `min_consecutive = 2` consecutive candidate evaluations.
+
+**Runtime note.** The API background cycle classifies through `_classify_snapshot()` → `classify_state()`, so the runtime applies the threshold hysteresis and writes one state row per cycle. The dwell-time/consecutive gate is implemented and covered by the classifier tests, but `evaluate_transition()` is not called by the API runtime.
+
+#### 2.2.3 Causal graph (`src/dpe/causal_graph/__init__.py`)
+
+The graph aligns the six stored score series, applies a real timestamp window (300 seconds at the API boundary, over the last hour of `vital_signs_history`), and computes Pearson correlation for the eight configured source/target relationships. Lags are measured in seconds from the stored timestamps. An edge is reported only with at least 10 aligned samples and `abs(correlation) > 0.3`. When several lags reach the same correlation magnitude, the sign expected from the prior relation wins and the shortest lag is preferred.
+
+#### 2.2.4 Narrative engine (`src/dpe/narrative/__init__.py`)
+
+The narrative engine combines the current state and composite score with the vital-sign snapshot, an optional previous state, and up to three causal edges. It returns a headline, summary, severity segments, key drivers and a recommendation.
+
+#### 2.2.5 Alerts (`src/dpe/alerts/manager.py`)
+
+`AlertManager` owns seven enabled default rules:
+
+| Rule | Trigger |
+|------|---------|
+| `rule_state_TENSION` | state == `TENSION` |
+| `rule_state_STRESS` | state == `STRESS` |
+| `rule_state_SHOCK` | state == `ACUTE_SHOCK` |
+| `rule_vital_stress_high` | stress > 80 |
+| `rule_vital_volatility_high` | volatility > 70 |
+| `rule_vital_fear_high` | fear > 80 |
+| `rule_vital_liquidity_critical` | liquidity > 80 |
+
+Rule evaluation supports a per-rule cooldown (default 300 seconds) and keeps up to 1000 alert events in memory. Rules are evaluated on `GET /vital_signs` and `GET /state` requests, not inside the background cycle. Dispatch is asynchronous, never raises to the caller, and can target a generic webhook and a Discord webhook. Before every request, the SSRF guard applies static URL validation and DNS resolution, rejecting loopback, private, link-local, reserved, metadata and other unsafe targets. Redirects are disabled. Public alert responses redact `webhook_url`.
 
 ---
 
-## 3. Data Flow
+## 3. Runtime Data Flow
 
-### 3.1 Real-time Flow (every tick)
+### 3.1 FastAPI lifespan and background cycle
 
 ```mermaid
 sequenceDiagram
-    participant WS as Binance WS
-    participant ACC as Accumulator
-    participant VS as Vital Signs
-    participant SM as State Machine
-    participant API as FastAPI
-    participant WS2 as Dashboard WS
+    participant APP as FastAPI lifespan
+    participant BG as Background cycle
+    participant LIVE as Live snapshot cache
+    participant ACC as DataAccumulator
+    participant VS as Vital-sign calculators
+    participant SM as StateClassifier
+    participant API as REST/WS API
 
-    loop Every update_interval (10s)
-        WS->>ACC: trades, depth, klines, liquidations
-        ACC->>VS: accumulated window data
-        VS->>VS: calculate 6 scores
-        VS->>SM: VitalSignsSnapshot
-        SM->>SM: classify state
-        SM->>API: state change (if any)
-        API->>WS2: push update
+    APP->>BG: start _background_ingestion_loop()
+    loop Every update_interval (minimum 5 s; default 10 s)
+        BG->>LIVE: refresh cached Binance snapshot
+        BG->>ACC: read liquidations, klines, OI history
+        BG->>VS: _compute_vital_signs(accumulator)
+        VS-->>BG: six VitalSign values
+        BG->>SM: composite + state classification
+        BG->>ACC: _persist_history()
+        ACC-->>BG: vital_signs_history + state_history
+        BG->>API: update last_vital_signs / last_state_check
+        API-->>API: REST snapshots and /ws/vital_signs updates
     end
 ```
 
-### 3.2 Polling Flow (every 5-30 min)
+The cycle runs independently of external HTTP traffic. `GET /vital_signs` and `GET /state` serve values but do not write history. This behavior was introduced in `48549bc` and is covered by `tests/test_background_ingestion.py`.
 
-```mermaid
-sequenceDiagram
-    participant REST as Binance REST
-    participant EXT as External APIs
-    participant POLL as Poller
-    participant DB as SQLite
+### 3.2 Live snapshot cache
 
-    loop Every 5 min
-        REST->>POLL: funding rates, OI, L/S ratio
-        POLL->>DB: store history
-    end
-
-    loop Every 30 min
-        EXT->>POLL: Fear & Greed
-        POLL->>DB: store history
-    end
-```
+`_fetch_live_snapshot_cached()` keeps the market snapshot in memory. Its TTL equals `vital_signs.update_interval` by default (minimum 1 s) and it is protected by an `asyncio.Lock`, so frequent dashboard requests do not multiply outbound Binance calls. The background cycle refreshes the cache before each sample, and `GET /vital_signs` reuses the same cache when the accumulator has no recent klines.
 
 ---
 
-## 4. Component Descriptions
+## 4. Storage
 
-### 4.1 Accumulator
+SQLite runs in WAL mode with `synchronous=NORMAL`. `DataAccumulator` creates one connection per thread and releases all registered connections on shutdown.
 
-Maintains **sliding windows** in memory for each data type:
+Primary tables defined in `src/dpe/ingestion/schema.sql`:
 
-| Window | Duration | Purpose |
-|--------|----------|---------|
-| Trades | 5 min | Volume, count, buy/sell ratio |
-| Order Book | Current snapshot | Depth, spread analysis |
-| Klines | 1 hour | Volatility calculation |
-| Liquidations | 15 min | Stress indicator |
-| Funding Rates | Last 8 intervals | Leverage/stress |
-| Open Interest | Last 8 intervals | Leverage/activity |
+- raw market series: `klines`, `trades`, `liquidations`;
+- polled series: `funding_rates`, `open_interest`, `long_short_ratios`, `taker_volumes`, `fear_greed_index`;
+- processed series: `vital_signs_history`, `state_history`;
+- alerts: `alerts_log`.
 
-Windows are stored as `deque` collections with max size limits.
-
-### 4.2 Vital Signs Calculators
-
-Each calculator:
-1. Reads from Accumulator windows
-2. Normalizes raw data to 0-100 scale
-3. Returns a `VitalSign` with score + metadata
-
-The **composite score** is a weighted average where weights emphasize "bad direction":
-
-```
-composite = (
-    0.20 * liquidity_score +    # low liquidity = high stress
-    0.15 * volatility_score +   # high volatility = high stress
-    0.25 * stress_score +       # high stress = high stress
-    0.15 * leverage_score +     # high leverage = high stress
-    0.15 * fear_score +         # high fear = high stress
-    0.10 * activity_score       # extreme activity = high stress
-)
-```
-
-### 4.3 State Machine
-
-```mermaid
-stateDiagram-v2
-    [*] --> HEALTHY
-    HEALTHY --> TENSION : composite >= 40
-    TENSION --> STRESS : composite >= 60
-    STRESS --> ACUTE_SHOCK : composite >= 80
-    ACUTE_SHOCK --> STRESS : composite < 60
-    STRESS --> TENSION : composite < 40
-    TENSION --> HEALTHY : composite < 20
-```
-
-**Hysteresis** prevents flapping:
-- Escalation thresholds are higher (harder to escalate)
-- Recovery thresholds are lower (need sustained improvement)
-- Minimum time in state: 60 seconds before any transition
-
-### 4.4 Causal Graph
-
-Directed graph where:
-- **Nodes** = subsystems (6 vital signs)
-- **Edges** = measured correlations over rolling window
-- **Edge weight** = strength of correlation (-1 to +1)
-- **Edge lag** = typical delay before influence manifests
-
-Updated every state check interval using cross-correlation of recent score histories.
+`vital_signs_history` and `state_history` use the millisecond timestamp as the primary key, which makes repeated persistence of the same sample idempotent. The schema and accumulator support migration from legacy table shapes.
 
 ---
 
-## 5. Database Schema
+## 5. Actual Project Structure
 
-SQLite with WAL mode for concurrent reads.
-
-**Tables**:
-- `klines` — candlestick data (time series)
-- `trades` — aggregated trades (recent, rolling window)
-- `liquidations` — liquidation events (recent, rolling window)
-- `funding_rates` — funding rate history
-- `open_interest` — open interest history
-- `vital_signs_history` — all 6 scores over time
-- `state_history` — state transitions
-- `alerts_log` — alert dispatch history
-
-All tables use `REAL` for Unix timestamps (sub-second precision, index-friendly).
-
-See `src/dpe/ingestion/schema.sql` for full DDL.
-
----
-
-## 6. Project Structure
-
-```
+```text
 src/dpe/
-├── __init__.py              # Package root
-├── main.py                  # Application entrypoint
-├── config.py                # Pydantic Settings (loads .env + settings.yaml)
-├── models.py                # All Pydantic data models
-├── ingestion/
-│   ├── __init__.py
-│   ├── schema.sql           # SQLite DDL
-│   ├── database.py          # SQLite connection manager
-│   ├── binance_ws.py        # WebSocket manager
-│   ├── binance_rest.py      # REST poller
-│   ├── external.py          # External API poller
-│   └── accumulator.py       # Sliding window accumulator
-├── vital_signs/
-│   ├── __init__.py
-│   ├── base.py              # Base calculator interface
-│   ├── liquidity.py         # Liquidity score
-│   ├── volatility.py        # Volatility score
-│   ├── stress.py            # Stress score
-│   ├── leverage.py          # Leverage score
-│   ├── fear.py              # Fear score
-│   ├── activity.py          # Activity score
-│   └── engine.py            # Aggregates all 6 calculators
-├── state_machine/
-│   ├── __init__.py
-│   └── models.py            # State enum, transition rules, composite scorer
-├── causal_graph/
-│   ├── __init__.py
-│   └── engine.py            # Causal graph computation
-├── narrative/
-│   ├── __init__.py
-│   └── engine.py            # Narrative generation
+├── __init__.py
+├── main.py                      # package-level docstring only; not the app entrypoint
+├── config.py                    # Pydantic settings, YAML/env precedence, weights
+├── models.py                    # shared Pydantic domain/API models and runtime enums
 ├── api/
 │   ├── __init__.py
-│   ├── app.py               # FastAPI app factory
-│   ├── routes.py            # REST endpoints
-│   └── ws.py                # WebSocket handlers
-├── dashboard/
+│   └── main.py                  # FastAPI app, lifespan, REST, WebSocket, dashboard
+├── ingestion/
 │   ├── __init__.py
-│   └── static/              # HTML + JS + CSS
+│   ├── accumulator.py           # SQLite WAL accumulator
+│   ├── ws_manager.py            # Binance WS + REST/external pollers
+│   └── schema.sql               # SQLite DDL
+├── vital_signs/
+│   ├── __init__.py
+│   ├── liquidity.py
+│   ├── volatility.py
+│   ├── stress.py
+│   ├── leverage.py
+│   ├── fear.py
+│   └── activity.py
+├── state_machine/
+│   ├── __init__.py
+│   ├── classifier.py            # composite, hysteresis, dwell time
+│   └── models.py                # state/transition configuration models
+├── causal_graph/
+│   └── __init__.py              # Pearson correlation and real-time lags
+├── narrative/
+│   └── __init__.py              # narrative generation
 ├── alerts/
 │   ├── __init__.py
-│   └── dispatcher.py        # Alert dispatching
+│   └── manager.py               # rules, cooldown, dispatch, SSRF guard
+└── dashboard/
+    └── __init__.py              # package marker; UI is static/dashboard.html
 ```
+
+The application entrypoint is:
+
+```bash
+uvicorn dpe.api.main:app --app-dir src
+```
+
+`src/dpe/main.py` contains only a package-level docstring and does not start the application. The unused legacy ingestion process was removed in `1099671`; there is no separate ingestion entrypoint.
 
 ---
 
-## 7. API Design
+## 6. API Surface
 
-### REST Endpoints
+All REST routes are rooted at `/`; there is no `/api/v1` prefix.
+
+### REST endpoints
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/api/v1/health` | System health check |
-| `GET` | `/api/v1/vital-signs` | Current 6 vital sign scores |
-| `GET` | `/api/v1/vital-signs/history` | Historical vital signs (query: hours, symbol) |
-| `GET` | `/api/v1/state` | Current organism state + composite score |
-| `GET` | `/api/v1/state/history` | State transition history |
-| `GET` | `/api/v1/causal-graph` | Current causal relationships |
-| `GET` | `/api/v1/alerts` | Alert history (query: limit, since) |
-| `GET` | `/api/v1/symbols` | Monitored symbols + status |
+| `GET` | `/` | Dashboard HTML from `static/dashboard.html` |
+| `GET` | `/health` | WS state, symbol count, last vital-signs and state timestamps |
+| `GET` | `/symbols` | Configured monitoring symbols |
+| `GET` | `/support` | Optional, operator-configured donation links |
+| `GET` | `/vital_signs` | Current six vital signs |
+| `GET` | `/state` | Current state, composite score, and time in state |
+| `GET` | `/vital_signs/history?hours=1..168` | Stored vital-sign history |
+| `GET` | `/state/history?hours=1..168` | Stored state history |
+| `GET` | `/tickers` | BTC/ETH/SOL live tickers and funding |
+| `GET` | `/narrative` | Human-readable state explanation |
+| `GET` | `/causal_graph` | Causal edges and strongest causes |
+| `GET` | `/alerts?limit=1..500&since=&severity=` | Alert history with filters |
+| `POST` | `/alerts/test` | Asynchronous test alert; API-key gated when configured |
 
-### WebSocket Endpoints
+There are 12 `GET` routes (the dashboard is `GET /`), one `POST` route and one WebSocket endpoint. The static directory is additionally mounted at `/static`.
 
-| Path | Event | Payload |
-|------|-------|---------|
-| `/ws/vital-signs` | `vital_signs_update` | Full VitalSignsSnapshot |
-| `/ws/state` | `state_change` | OrganismState with transition info |
+### WebSocket endpoint
 
-### Response Format
+| Path | Messages |
+|------|----------|
+| `/ws/vital_signs` | `{"type":"vital_signs", ...}` every second when a snapshot exists; otherwise `{"type":"heartbeat", ...}` |
 
-All REST responses follow:
-```json
-{
-  "ok": true,
-  "data": { ... },
-  "timestamp": "2026-08-26T12:00:00Z"
-}
-```
+The WebSocket payload contains each vital sign's name, score and label. REST remains the source for detailed components and metadata.
 
-Error responses:
-```json
-{
-  "ok": false,
-  "error": "description",
-  "timestamp": "2026-08-26T12:00:00Z"
-}
-```
+---
+
+## 7. Dashboard
+
+The dashboard is served by `GET /` from `static/dashboard.html`; `/static` exposes the static directory. The implemented UI includes light/dark themes, Ukrainian/English localization, a sticky sidebar, a composite-score ring, a six-sign radar, vital-sign cards, a composite history chart with `live`/`1h`/`6h`/`24h`/`168`-hour ranges, live tickers, alerts, causal edges and a narrative. The dashboard preserves real detail values across WebSocket ticks, marks stale data after HTTP failures, and exposes synchronized accessibility state (`21333ed`, `fbbca06`).
 
 ---
 
@@ -356,52 +302,58 @@ Error responses:
 
 ```mermaid
 graph TB
-    subgraph "Docker Container"
-        UV["uvicorn<br/>FastAPI"]
-        WS["WebSocket<br/>Manager"]
-        POLL["Pollers<br/>(REST + External)"]
-        PROC["Processing<br/>Engine"]
-        DB[("SQLite<br/>WAL mode")]
+    subgraph "Single Docker Container"
+        UV["FastAPI + lifespan"]
+        BG["Background ingestion cycle"]
+        LIVE["Live snapshot (public REST)"]
+        ACC[("SQLite WAL volume")]
+        DASH["static dashboard"]
     end
 
     subgraph "External"
-        BIN["Binance API"]
-        EXT2["External APIs"]
-        DASH["Browser<br/>Dashboard"]
+        BIN["Binance Futures API"]
+        EXT["Alternative.me"]
+        BROWSER["Browser"]
     end
 
-    BIN <-->|WebSocket| WS
-    BIN <-->|HTTP| POLL
-    EXT2 <-->|HTTP| POLL
-    DB <--> PROC
-    DASH <-->|HTTP + WS| UV
+    UV --> BG
+    UV --> DASH
+    BG --> LIVE
+    BG --> ACC
+    LIVE --> BIN
+    LIVE --> EXT
+    BROWSER <-->|REST + WebSocket| UV
 ```
 
-**Container**: Single Docker container (MVP).
-**Data**: SQLite file mounted as volume for persistence.
-**Scaling**: Horizontal via multiple containers (future, needs external DB).
+The container is the current MVP boundary: `Dockerfile` starts `uvicorn dpe.api.main:app`, and `docker-compose.yml` persists the database in the named volume `dpe-data` mounted at `/app/data`. A multi-instance deployment would require replacing the local SQLite file with a shared database and coordinating the background writers.
 
 ---
 
 ## 9. Security Considerations
 
-- No authentication required for public Binance APIs
-- Dashboard served on internal network only (MVP)
-- Webhook URLs stored in environment variables, not config files
-- No user data collected or stored
-- Rate limiting on all external API calls
-- Input validation on all API endpoints (Pydantic models)
+- Webhook destinations are checked before DNS resolution and again after resolution; unsafe targets are blocked.
+- Redirect following is disabled for webhook requests.
+- Alert history and test-alert responses redact `webhook_url`.
+- `POST /alerts/test` requires `X-API-Key` when `DPE_API_KEY` is configured and is disabled in production without a configured key.
+- CORS is disabled by default and enabled only for explicitly configured origins.
+- Input limits are enforced by FastAPI/Pydantic query and model constraints.
+- Market values are not fabricated when the source data is unavailable.
+
+Rate limiting, production dashboard/API authentication, secret rotation and TLS termination remain deployment work outside the current MVP.
 
 ---
 
-## 10. ADR Proposals
+## 10. Architecture Decision Records
 
-| ADR | Title | Status |
-|-----|-------|--------|
-| ADR-001 | SQLite as MVP database with WAL mode | Proposed |
-| ADR-002 | Hysteresis state machine for state classification | Proposed |
-| ADR-003 | Weighted composite score for vital signs | Proposed |
-| ADR-004 | In-memory sliding windows for accumulator | Proposed |
-| ADR-005 | Single-container Docker deployment (MVP) | Proposed |
+| ADR | Decision | Status | Implemented evidence |
+|-----|----------|--------|----------------------|
+| ADR-001 | Use SQLite in WAL mode for MVP time-series storage | Accepted | `src/dpe/ingestion/accumulator.py`, `src/dpe/ingestion/schema.sql` |
+| ADR-002 | Use a hysteresis state machine with dwell time and consecutive evaluations | Accepted | `src/dpe/state_machine/classifier.py`; thresholds 40/60/80, recovery 20/40/60, dwell 60 s, `min_consecutive=2` |
+| ADR-003 | Use one weighted composite with the universal rule “higher = worse” | Accepted | `src/dpe/state_machine/classifier.py`, `src/dpe/config.py`; Liquidity is implemented as the inverse of market health |
+| ADR-004 | Persist vital-signs and state history in SQLite with millisecond primary keys | Accepted | `src/dpe/ingestion/schema.sql`, `src/dpe/api/main.py` |
+| ADR-005 | Run the application and ingestion history writer in one FastAPI process | Accepted | `src/dpe/api/main.py` lifespan and `_compute_vital_signs()`; `48549bc` |
+| ADR-006 | Redesign the dashboard around themes, composite ring, radar and history ranges | Accepted | `static/dashboard.html`; `21333ed` |
+| ADR-007 | Preserve live dashboard details and synchronize accessibility states | Accepted | `static/dashboard.html`; `fbbca06` |
+| ADR-008 | Remove the unused legacy ingestion process | Accepted | legacy ingestion module and its dedicated tests removed; `1099671` |
 
-These ADRs should be formally documented by the ADRWriter agent.
+The ADR table records decisions implemented in the current codebase. It does not claim separate ADR documents or dates that are not present in the repository.

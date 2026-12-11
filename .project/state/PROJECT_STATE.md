@@ -1,6 +1,6 @@
 # Project State
 
-## Last Updated: 2026-12-11T19:45:41Z
+## Last Updated: 2026-12-11T20:38:16Z
 
 ## Current Phase
 Post-review hardening + soft monetization + dashboard redesign completed (P0/P1/P2 завершено, додано
@@ -17,10 +17,10 @@ opt-in механізм підтримки). Репозиторій опублі
 | 3 | Data layer implementation | Backend Engineer | done | `src/dpe/ingestion/` (ws_manager, accumulator, schema.sql) |
 | 4 | Vital signs calculators | Backend Engineer | done | `src/dpe/vital_signs/` (6 калькуляторів + polarity fix) |
 | 5 | State classifier + causal graph + narrative | Backend Engineer | done | `src/dpe/state_machine/`, `src/dpe/causal_graph/`, `src/dpe/narrative/` |
-| 6 | API layer (REST + WebSocket) | Backend Engineer | done | `src/dpe/api/main.py` — 11 REST + 1 WS + dashboard |
+| 6 | API layer (REST + WebSocket) | Backend Engineer | done | `src/dpe/api/main.py` — 12 GET + 1 POST REST + 1 WS + dashboard |
 | 7 | Dashboard | Frontend Engineer | done | `static/dashboard.html` |
 | 8 | Alerts system | Backend Engineer | done | `src/dpe/alerts/manager.py` + SSRF |
-| 9 | Test suite | QA Engineer | done | `tests/` — 195 тестів |
+| 9 | Test suite | QA Engineer | done | `tests/` — 190 тестів |
 | 10 | Security review | Security Reviewer | done | SSRF, auth gate, CORS default-off, redaction |
 | 11 | **P0** — runnable in Docker / from a clean clone | Engineering | done | `ca77a6e` — packaging, Dockerfile, compose, config, accumulator/schema, polarity, docs |
 | 12 | **P1-A** — real market data, SSRF, test-endpoint gate | Engineering | done | `4f770d9` — Binance REST шляхи/формати, реальний OI, SSRF (DNS + numeric IP), auth, CORS |
@@ -34,7 +34,8 @@ opt-in механізм підтримки). Репозиторій опублі
 | 20 | **P5** — робочі донат-канали (Ko-fi створено) | Engineering | done | `79eac76` + Ko-fi-юзернейм виправлено з `ihormushak` (404) на `digital_psy_engine` (200) |
 | 21 | Background ingestion owns vital-signs history | Engineering | done | `48549bc` — фоновий ingestion-цикл сам пише `vital_signs_history` / `state_history`; єдина точка `_compute_vital_signs`; `/health` показує `last_vital_signs_update`; +6 тестів у `tests/test_background_ingestion.py` |
 | 22 | Dashboard redesign: themes, composite ring, history ranges | Engineering | done | `21333ed` — light/dark теми, sticky sidebar, composite ring, radar, range-switch `live`/`1h`/`6h`/`24h`/`168`; leverage-картка показує реальні funding rate і longs share із `metadata`; відновлено `vs_*` i18n-ключі |
-| 23 | Dashboard live-details stabilization and accessibility sync | Engineering | done | `fbbca06` — збереження теми/мови в `localStorage` та anti-FOUC до першого рендера; `detailCache` зберігає останні реальні деталі без стирання fallback-only даними; stale-маркер для HTTP-помилок; синхронізація `aria-pressed`, `aria-label`, `:focus-visible` і `prefers-reduced-motion`; статусні слова через i18n; 195 тестів |
+| 23 | Dashboard live-details stabilization and accessibility sync | Engineering | done | `fbbca06` — збереження теми/мови в `localStorage` та anti-FOUC до першого рендера; `detailCache` зберігає останні реальні деталі без стирання fallback-only даними; stale-маркер для HTTP-помилок; синхронізація `aria-pressed`, `aria-label`, `:focus-visible` і `prefers-reduced-motion`; статусні слова через i18n; 190 тестів |
+| 24 | Remove legacy ingestion process | Engineering | done | `1099671` — видалено невикористовуваний legacy-модуль ingestion та 5 його тестів; background-цикл API лишається єдиним writer історії; тепер 190 тестів; ruff clean; mypy — 24 source files |
 
 ## In Progress
 (none)
@@ -75,11 +76,11 @@ opt-in механізм підтримки). Репозиторій опублі
 ## Verification Evidence
 | Check | Result |
 |-------|--------|
-| `pytest -q` | 195 passed, 144 warnings in 2.81s (2026-12-11) |
+| `pytest -q` | 190 passed, 143 warnings in 2.71s (2026-12-11) |
 | `fbbca06` dashboard verification | `node --check` обох inline-блоків — OK; runtime `GET /` — HTTP 200 (85 531 bytes) |
 | `ruff check src/ tests/` | All checks passed! |
-| `ruff format --check src/ tests/` | 37 files already formatted |
-| `mypy src/` | Success: no issues found in 25 source files |
+| `ruff format --check src/ tests/` | 36 files already formatted |
+| `mypy src/` | Success: no issues found in 24 source files |
 | Clean clone → `uv sync --frozen` → `pytest` | passed (виконано на P0) |
 | `docker build` + container `/health` | HTTP 200, `{"status":"ok",...}` |
 | `docker compose up` | працює (виконано на P0) |
@@ -89,12 +90,13 @@ opt-in механізм підтримки). Репозиторій опублі
 | `uv build --wheel` | wheel зібрано; `license: MIT`, `[project.urls]` присутні у метаданих |
 | `git ls-remote origin` | доступ до `IhorMushak/digital-physiology-engine` — OK (push-права) |
 | Ko-fi сторінка | `ko-fi.com/digital_psy_engine` → HTTP 200, display name «Support Vansum», About-текст про DPE присутній, PayPal-кнопки в HTML (`PaypalButton`, `PayPalExpressCheckout`), gallery 200. Старий юзернейм `ko-fi.com/ihormushak` → **404** (виправлено) |
+| `1099671` legacy-ingestion removal | `pytest -q` — 190 passed, 143 warnings; `ruff check src/ tests/` — All checks passed!; `ruff format --check src/ tests/` — 36 files already formatted; `mypy src/` — no issues in 24 source files; `from dpe.api.main import app` — API_IMPORT=OK |
 
 ## Metrics
-- Commits: 13 (P0 + P1-A + P1-B + P2-C + P2-D + P2-E + P2-F + P3 + P4 + P5 + background ingestion + dashboard redesign + dashboard live-details stabilization)
-- Tests: 195 (було 122 на початку рев'ю; +73 регресійних)
+- Commits: 14 (P0 + P1-A + P1-B + P2-C + P2-D + P2-E + P2-F + P3 + P4 + P5 + background ingestion + dashboard redesign + dashboard live-details stabilization + legacy ingestion removal)
+- Tests: 190 (122 + 68 регресійних)
 - ruff findings: 142 → 0
 - mypy findings (strict): 158 → 0
-- REST endpoints: 12 + 1 WebSocket
-- Python files audited: 25
+- REST endpoints: 13 (12 GET + 1 POST) + 1 WebSocket
+- Python files audited: 24
 - License: MIT (з 2026-12-10)

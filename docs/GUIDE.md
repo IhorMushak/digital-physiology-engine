@@ -69,13 +69,13 @@ uv sync --frozen
 # 5. (опційно) Встанови пакет у editable режимі
 uv pip install -e .
 
-# 6. Запусти тести — має бути 195 passed
+# 6. Запусти тести — має бути 190 passed
 uv run pytest -v
 # або
 make test
 
 # Очікуваний вивід:
-# 195 passed, 144 warnings in ~3s
+# 190 passed, 143 warnings in ~3s
 # warnings — DeprecationWarning для datetime.utcnow() (не критично)
 
 # 7. Перевір лінт, форматування та типи
@@ -620,20 +620,22 @@ uv pip install -e .  # тоді PYTHONPATH не потрібен
 ### BIOSCRIBE / Ingestion не стартує
 
 ```bash
-# Ingestion pipeline (Binance WS) — окремий процес, не обов'язковий для API/dashboard.
-# API працює і без нього (vital signs рахуються з Accumulator + fallback 50).
+# Окремий ingestion-процес не потрібен: FastAPI lifespan запускає
+# background-цикл, який читає ринкові дані, рахує vital signs і сам пише
+# vital_signs_history / state_history.
+# Перевір, що API працює:
+curl -s http://localhost:8014/health | jq
+# last_vital_signs_update має оновлюватись під час роботи API.
 
-# Якщо хочеш запустити ingestion:
-uv run python -m dpe.ingestion.pipeline
-# Логи WS manager — дивись у stdout uvicorn
+# Логи background-циклу та live REST snapshot — дивись у stdout uvicorn.
 
-# Перевір доступність Binance:
+# Перевір доступність Binance Futures REST:
 curl -s https://fapi.binance.com/fapi/v1/ping | jq
 # {} — ок
 
-# Якщо WS не конектиться — перевір BINANCE_FUTURES_WS у .env:
-cat .env | grep BINANCE
-# BINANCE_FUTURES_WS=wss://fstream.binance.com  (дефолт правильний)
+# WS manager (src/dpe/ingestion/ws_manager.py) НЕ стартує у lifespan FastAPI,
+# тому GET /health → ws_connected залишається false, а BINANCE_FUTURES_WS
+# у дефолтному запуску на живі дані не впливає.
 ```
 
 ### uv не знайдено
@@ -720,8 +722,8 @@ echo 'DPE_CORS_ORIGINS=https://dashboard.example.com' >> .env
 ### Causal graph порожній
 
 `{"edges": []}` — це нормально, поки в БД менше 10 зразків vital signs у часовому вікні
-(`min_samples=10`). Набери історію: `GET /vital_signs` періодично викликай (або дай
-працювати ingestion pipeline) — і edges з'являться.
+(`min_samples=10`). Набери історію: залиш API запущеним — його background-цикл сам
+записує `vital_signs_history` — і edges з'являться.
 
 ---
 

@@ -4,7 +4,7 @@
 
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115-green)
-![Tests 195 passed](https://img.shields.io/badge/tests-195%20passed-brightgreen)
+![Tests 190 passed](https://img.shields.io/badge/tests-190%20passed-brightgreen)
 ![mypy strict](https://img.shields.io/badge/mypy-strict%20clean-brightgreen)
 ![ruff](https://img.shields.io/badge/ruff-clean-brightgreen)
 ![License MIT](https://img.shields.io/badge/license-MIT-blue)
@@ -24,13 +24,13 @@
      ┌────────▼────────┐    ┌────────▼────────┐    ┌───────▼────────┐
      │  Data Layer     │    │ Processing Layer│    │ Presentation   │
      │                 │    │                 │    │ Layer          │
-     │  Binance WS     │───▶│  Vital Signs    │───▶│  FastAPI REST  │
-     │  (trades, depth,│    │  Engine (6)     │    │  WebSocket     │
-     │   klines, liq)  │    │       │         │    │  Dashboard     │
-     │  Binance REST   │    │       ▼         │    │  (Chart.js)    │
-     │  (funding, OI)  │    │  State Machine  │───▶│  Alerts        │
-     │  External APIs  │    │  HEALTHY→SHOCK  │    │  (webhook)     │
-     │  (F&G, Gecko)   │    │       │         │    └────────────────┘
+     │  Binance public │───▶│  Vital Signs    │───▶│  FastAPI REST  │
+     │  (depth, klines,│    │  Engine (6)     │    │  WebSocket     │
+     │   funding, OI)  │    │       │         │    │  Dashboard     │
+     │  External API   │    │       ▼         │    │  (Chart.js)    │
+     │  (F&G)          │    │  State Machine  │───▶│  Alerts        │
+     │  SQLite history │    │  HEALTHY→SHOCK  │    │  (webhook)     │
+     │                 │    │       │         │    └────────────────┘
      └─────────────────┘    │  Causal Graph   │
                             │  Narrative AI   │
                             └─────────────────┘
@@ -196,7 +196,7 @@ npx wscat -c ws://localhost:8014/ws/vital_signs
   Кожен `progress-bar` заповнюється на `score%`, оновлюється через WebSocket.
 - **State Classification** — alert-блок: `Current State: HEALTHY` + `Composite score: 0/100`
 - **Real-time Chart** — `<canvas id="state-chart">` Chart.js line chart (`Composite Score` 0–100, останні 50 точок, `tension: 0.1, fill: true`)
-- **WebSocket auto-reconnect:** `ws(s)://host/ws/vital_signs`, до 10 спроб з інтервалом 3с
+- **WebSocket auto-reconnect:** `ws(s)://host/ws/vital_signs`, повторне підключення через 3 с після закриття з'єднання
 
 Скриншот-опис: 6 карток з кольоровими прогрес-барами, зверху бейдж стану, внизу лінійний графік.
 
@@ -223,14 +223,15 @@ npx wscat -c ws://localhost:8014/ws/vital_signs
 | `POST` | `/alerts/test` | Тестовий alert (async dispatch, не блокує) | `X-API-Key` якщо `DPE_API_KEY` заданий; у production без ключа → **503** | `AlertEventPublic` (`rule_id="test"`) |
 | `WS` | `/ws/vital_signs` | Push vital signs щосекунди | ні | `{type:"vital_signs", data:{liquidity:{name,score,label}...}, timestamp}` або `{type:"heartbeat"}` |
 
-Всього **12 REST** + **1 WebSocket** + dashboard (`src/dpe/api/main.py`).
+Всього **13 REST** (12 `GET` + 1 `POST`) + **1 WebSocket**; dashboard — це `GET /`
+(`src/dpe/api/main.py`).
 
 Всі REST-відповіді — JSON. Помилки: `{"detail":"..."}` (FastAPI default). `GET /alerts` і `POST /alerts/test` **не повертають `webhook_url`** — поле redacted (`src/dpe/api/main.py`).
 
-**Джерело даних `/vital_signs`:** якщо в SQLite ще немає історії свічок — API бере **живий
-snapshot з Binance REST** (order book, klines, funding, OI, L/S, taker ratio, 24h ticker,
-Fear & Greed). Snapshot кешується на TTL = `settings.vital_signs.update_interval` (дефолт 10 с)
-під `asyncio.Lock`, тож часті опитування dashboard не б'є по Binance.
+**Джерело даних `/vital_signs`:** API бере **живий snapshot з Binance REST** (order book,
+klines, funding, OI, L/S, 24h ticker, Fear & Greed), а з SQLite — накопичені ліквідації,
+свічки та історію OI. Snapshot кешується на TTL = `settings.vital_signs.update_interval`
+(дефолт 10 с) під `asyncio.Lock`, тож часті опитування dashboard не б'є по Binance.
 
 **cURL шпаргалка (скопіюй цілком):**
 ```bash
@@ -350,7 +351,8 @@ Data → Processing → Presentation
 
 | Шар | Модуль | Файл | Відповідальність |
 |---|---|---|---|
-| **Data** | `BinanceWebSocketManager` | `src/dpe/ingestion/ws_manager.py` | WS trades/depth/klines/liquidations, auto-reconnect |
+| **Data** | `_fetch_live_snapshot` | `src/dpe/api/main.py` | Живий snapshot з Binance Futures REST + Fear & Greed (кеш TTL = `update_interval`) |
+| | `BinanceWebSocketManager` | `src/dpe/ingestion/ws_manager.py` | WS trades/depth/klines/liquidations; **не стартує** у lifespan FastAPI |
 | | `BinanceRESTPoller` | `src/dpe/ingestion/ws_manager.py` | Klines, funding, OI, L/S, taker ratio, 24h ticker (`fapi/v1/...`) |
 | | `ExternalApiPoller` | `src/dpe/ingestion/ws_manager.py` | Fear & Greed, CoinGecko (кожні 30 хв) |
 | | `DataAccumulator` | `src/dpe/ingestion/accumulator.py` | SQLite WAL, thread-local з'єднання, singleton у процесі |
@@ -358,15 +360,21 @@ Data → Processing → Presentation
 | | `StateClassifier` | `src/dpe/state_machine/classifier.py` | Composite + гістерезис + dwell-time + `evaluate_transition()` |
 | | `Causal Graph` | `src/dpe/causal_graph/` | Кореляції в реальному часі (`window_seconds`, `lag_seconds`) |
 | | `Narrative Engine` | `src/dpe/narrative/` | Людські пояснення стану |
-| **Presentation** | `FastAPI` | `src/dpe/api/main.py` | 11 REST + 1 WS ендпоінт |
+| **Presentation** | `FastAPI` | `src/dpe/api/main.py` | 12 GET + 1 POST REST + 1 WS ендпоінт |
 | | `Dashboard` | `static/dashboard.html` | 6 карток + badge + Chart.js |
-| | `AlertManager` | `src/dpe/alerts/manager.py` | 4 default rules, cooldown, dispatch |
+| | `AlertManager` | `src/dpe/alerts/manager.py` | 7 default rules, cooldown, dispatch |
 
-**Ingestion — tiered:**
-- **Real-time WS** — щосекунди → Accumulator → Vital Signs → State Machine → WS push на dashboard
-- **Polling REST** — кожні 5 хв (Binance) / 30 хв (external) → SQLite → використовується в наступному циклі vital signs
-- **Live fallback у API** — якщо БД порожня, `/vital_signs` бере живий snapshot з Binance REST
-  (кеш TTL = `update_interval`, під `asyncio.Lock`) — тож API працює «з нуля» без накопиченої історії
+**Ingestion — фактична схема:**
+- **Background-цикл у lifespan FastAPI** — кожні `update_interval` (дефолт 10 с) бере живий
+  snapshot, рахує 6 vital signs, класифікує стан і сам пише `vital_signs_history` /
+  `state_history` — окремий ingestion-процес не потрібен
+- **SQLite (WAL)** — накопичені ліквідації, 1m свічки та історія OI; `GET /vital_signs/history`
+  і `GET /state/history` читають саме цю історію
+- **Live snapshot** — order book, klines, funding, OI, L/S, 24h ticker, Fear & Greed з публічних
+  Binance REST (кеш TTL = `update_interval`, під `asyncio.Lock`) — тож API працює «з нуля»
+  без накопиченої історії
+- **WS manager і pollers** (`src/dpe/ingestion/ws_manager.py`) — реалізовані компоненти, але
+  FastAPI lifespan їх не запускає; `GET /health` → `ws_connected` залишається `false`
 
 Детально: `.project/ARCHITECTURE.md`
 
@@ -376,12 +384,15 @@ Data → Processing → Presentation
 
 **Default rules** (`src/dpe/alerts/manager.py`):
 
-| Rule ID | Тригер | Severity |
+| Rule ID | Тригер | Номінальний severity |
 |---|---|---|
 | `rule_state_TENSION` | `state == TENSION` | WARNING |
 | `rule_state_STRESS` | `state == STRESS` | WARNING |
 | `rule_state_SHOCK` | `state == ACUTE_SHOCK` | CRITICAL |
 | `rule_vital_stress_high` | `stress > 80` | WARNING |
+| `rule_vital_volatility_high` | `volatility > 70` | WARNING |
+| `rule_vital_fear_high` | `fear > 80` | WARNING |
+| `rule_vital_liquidity_critical` | `liquidity > 80` | CRITICAL |
 
 - **Cooldown:** `min_interval_seconds` (дефолт 300с) на правило — перевіряється в `check()` перед `should_fire`.
 - **Dispatch:** `async dispatch()` через `httpx.AsyncClient` (timeout 5с, `follow_redirects=False`), не кидає винятків, ставить `delivered` / `delivery_error`.
@@ -424,7 +435,7 @@ curl -X POST http://localhost:8014/alerts/test -H "X-API-Key: $DPE_API_KEY" | jq
 | `make install` / `uv sync --frozen` | Встановити залежності за `uv.lock` |
 | `make dev` | Запуск з reload на 8000 (`dpe.api.main:app`) |
 | `uv run uvicorn dpe.api.main:app --app-dir src --port 8014 --reload` | Запуск на 8014 (LIVE) |
-| `make test` / `uv run pytest -v` | 195 тестів (pytest + pytest-asyncio) |
+| `make test` / `uv run pytest -v` | 190 тестів (pytest + pytest-asyncio) |
 | `make test-cov` | З покриттям |
 | `make lint` | `ruff check src/ tests/` |
 | `make lint-fix` | `ruff check --fix` |
@@ -436,10 +447,10 @@ curl -X POST http://localhost:8014/alerts/test -H "X-API-Key: $DPE_API_KEY" | jq
 | `make clean` | Видалити `__pycache__`, `.mypy_cache` тощо |
 
 ```bash
-uv run pytest -q                    # 195 passed
+uv run pytest -q                    # 190 passed
 uv run ruff check src/ tests/       # All checks passed
 uv run ruff format --check src/ tests/
-uv run mypy src/                    # Success: no issues found in 25 source files
+uv run mypy src/                    # Success: no issues found in 24 source files
 docker compose up --build           # http://localhost:8000
 ```
 
@@ -540,13 +551,12 @@ digital-physiology-engine/
 │   └── dashboard.html        # Bootstrap + Chart.js dashboard
 ├── src/dpe/
 │   ├── __init__.py
-│   ├── main.py               # entrypoint (re-export)
+│   ├── main.py               # package-level docstring; app entrypoint is api/main.py
 │   ├── config.py             # Pydantic Settings (YAML + env + .env)
 │   ├── models.py             # усі Pydantic моделі (Trade, VitalSign, State, Alert...)
 │   ├── ingestion/
 │   │   ├── accumulator.py    # SQLite WAL, thread-local з'єднання
-│   │   ├── pipeline.py       # оркестрація WS + REST + external
-│   │   ├── ws_manager.py     # Binance WS + REST pollers, auto-reconnect
+│   │   ├── ws_manager.py     # Binance Futures WS + REST/external pollers
 │   │   └── schema.sql        # DDL (klines, trades, liquidations, vital_signs_history...)
 │   ├── vital_signs/
 │   │   ├── liquidity.py
@@ -564,16 +574,18 @@ digital-physiology-engine/
 │   ├── alerts/
 │   │   └── manager.py        # AlertManager + SSRF + dispatch
 │   ├── api/
-│   │   └── main.py           # FastAPI: 12 REST + 1 WS + dashboard
+│   │   └── main.py           # FastAPI: 12 GET + 1 POST REST + 1 WS + dashboard
 │   └── dashboard/            # (static обслуговується з /static)
-├── tests/                    # 195 тестів
+├── tests/                    # 190 тестів
 │   ├── test_api.py           # health, symbols, vital_signs, state, alerts, ws
-│   ├── test_alerts.py        # check, dispatch, cooldown, SSRF
+│   ├── test_alerts.py        # check, dispatch, cooldown
+│   ├── test_background_ingestion.py # background history writer
 │   ├── test_causal_graph.py  # часові вікна, лаги, min_samples
 │   ├── test_config.py        # thresholds, weights, settings, env precedence
-│   ├── test_ingestion.py     # accumulator, schema, Binance REST формат
+│   ├── test_ingestion.py     # accumulator, schema
 │   ├── test_models.py
-│   ├── test_pipeline.py      # lazy accumulator, poll loop, shutdown
+│   ├── test_rest_poller.py   # Binance Futures REST формат
+│   ├── test_ssrf.py          # webhook SSRF checks
 │   ├── test_state_machine.py # гістерезис, dwell-time, min_consecutive
 │   └── test_vital_signs.py   # polarity, activity baseline, fear inversion
 ├── data/
@@ -596,7 +608,7 @@ digital-physiology-engine/
 | `DB path error` / `no such table` | `DB_PATH` має вказувати на існуючу директорію: `mkdir -p data && ls data/dpe.db`; WAL створюється автоматично |
 | `ModuleNotFoundError: dpe` | Запускай з `--app-dir src`: `uv run uvicorn dpe.api.main:app --app-dir src --port 8014` |
 | `uv: command not found` | `curl -LsSf https://astral.sh/uv/install.sh \| sh` + `source ~/.bashrc` |
-| BIOSCRIBE / ingestion не стартує | Перевір `BINANCE_FUTURES_WS` доступність; WS manager має auto-reconnect — дивись логи `uvicorn` |
+| BIOSCRIBE / ingestion не стартує | Окремий ingestion-процес не потрібен: перевір `curl -s http://localhost:8014/health \| jq` — `last_vital_signs_update` має оновлюватись (background-цикл у lifespan FastAPI); логи циклу — у stdout `uvicorn` |
 | Webhook не доставляється | `curl http://localhost:8014/alerts?limit=5 | jq '.[].delivery_error'` — перевір `blocked unsafe url` / `no webhook configured` |
 | `POST /alerts/test` → 503 | `DPE_ENV=production` без `DPE_API_KEY` — ендпоїнт вимкнено; задай `DPE_API_KEY` або `DPE_ENV=development` |
 | `uv sync` ламається на lock-файлі | Використай `uv sync --frozen` (не оновлює `uv.lock`) |
