@@ -1,10 +1,10 @@
 # Project State
 
-## Last Updated: 2026-12-11T11:10:00Z
+## Last Updated: 2026-12-11T17:30:04Z
 
 ## Current Phase
-Post-review hardening + soft monetization (P0/P1/P2 завершено, додано opt-in механізм
-підтримки). Репозиторій опубліковано на GitHub: `IhorMushak/digital-physiology-engine`.
+Post-review hardening + soft monetization + dashboard redesign completed (P0/P1/P2 завершено, додано
+opt-in механізм підтримки). Репозиторій опубліковано на GitHub: `IhorMushak/digital-physiology-engine`.
 Проєкт готовий до експлуатації в dev-режимі. Ko-fi-сторінка створена й працює
 (`ko-fi.com/digital_psy_engine`). Telegram-канал — кандидат на роль публічного
 інстансу/дистрибуції, досліджується як альтернатива VPS.
@@ -20,7 +20,7 @@ Post-review hardening + soft monetization (P0/P1/P2 завершено, дода
 | 6 | API layer (REST + WebSocket) | Backend Engineer | done | `src/dpe/api/main.py` — 11 REST + 1 WS + dashboard |
 | 7 | Dashboard | Frontend Engineer | done | `static/dashboard.html` |
 | 8 | Alerts system | Backend Engineer | done | `src/dpe/alerts/manager.py` + SSRF |
-| 9 | Test suite | QA Engineer | done | `tests/` — 184 тести |
+| 9 | Test suite | QA Engineer | done | `tests/` — 195 тестів |
 | 10 | Security review | Security Reviewer | done | SSRF, auth gate, CORS default-off, redaction |
 | 11 | **P0** — runnable in Docker / from a clean clone | Engineering | done | `ca77a6e` — packaging, Dockerfile, compose, config, accumulator/schema, polarity, docs |
 | 12 | **P1-A** — real market data, SSRF, test-endpoint gate | Engineering | done | `4f770d9` — Binance REST шляхи/формати, реальний OI, SSRF (DNS + numeric IP), auth, CORS |
@@ -32,6 +32,8 @@ Post-review hardening + soft monetization (P0/P1/P2 завершено, дода
 | 18 | **P3** — м'яка монетизація: MIT + opt-in `/support` | Engineering | done | `LICENSE` (MIT), `GET /support`, футер дашборду (i18n uk/en), `.env.example`, README §10, GUIDE §5.7, +5 тестів |
 | 19 | **P4** — публікація на GitHub | Engineering | done | `IhorMushak/digital-physiology-engine` (public), `[project.urls]`, `.github/FUNDING.yml`, CI-бейдж, README §14 Contributing, topics, опис |
 | 20 | **P5** — робочі донат-канали (Ko-fi створено) | Engineering | done | `79eac76` + Ko-fi-юзернейм виправлено з `ihormushak` (404) на `digital_psy_engine` (200) |
+| 21 | Background ingestion owns vital-signs history | Engineering | done | `48549bc` — фоновий ingestion-цикл сам пише `vital_signs_history` / `state_history`; єдина точка `_compute_vital_signs`; `/health` показує `last_vital_signs_update`; +6 тестів у `tests/test_background_ingestion.py` |
+| 22 | Dashboard redesign: themes, composite ring, history ranges | Engineering | done | `21333ed` — light/dark теми, sticky sidebar, composite ring, radar, range-switch `live`/`1h`/`6h`/`24h`/`168`; leverage-картка показує реальні funding rate і longs share із `metadata`; відновлено `vs_*` i18n-ключі |
 
 ## In Progress
 (none)
@@ -72,7 +74,7 @@ Post-review hardening + soft monetization (P0/P1/P2 завершено, дода
 ## Verification Evidence
 | Check | Result |
 |-------|--------|
-| `pytest -q` | 189 passed, 44 warnings |
+| `pytest -q` | 195 passed, 144 warnings (2026-12-11) |
 | `ruff check src/ tests/` | All checks passed! |
 | `ruff format --check src/ tests/` | 37 files already formatted |
 | `mypy src/` | Success: no issues found in 25 source files |
@@ -87,8 +89,8 @@ Post-review hardening + soft monetization (P0/P1/P2 завершено, дода
 | Ko-fi сторінка | `ko-fi.com/digital_psy_engine` → HTTP 200, display name «Support Vansum», About-текст про DPE присутній, PayPal-кнопки в HTML (`PaypalButton`, `PayPalExpressCheckout`), gallery 200. Старий юзернейм `ko-fi.com/ihormushak` → **404** (виправлено) |
 
 ## Metrics
-- Commits: 10 (P0 + P1-A + P1-B + P2-C + P2-D + P2-E + P2-F + P3 + P4 + P5)
-- Tests: 189 (було 122 на початку рев'ю; +67 регресійних)
+- Commits: 12 (P0 + P1-A + P1-B + P2-C + P2-D + P2-E + P2-F + P3 + P4 + P5 + background ingestion + dashboard redesign)
+- Tests: 195 (було 122 на початку рев'ю; +73 регресійних)
 - ruff findings: 142 → 0
 - mypy findings (strict): 158 → 0
 - REST endpoints: 12 + 1 WebSocket

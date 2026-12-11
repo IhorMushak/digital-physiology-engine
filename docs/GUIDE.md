@@ -69,13 +69,13 @@ uv sync --frozen
 # 5. (опційно) Встанови пакет у editable режимі
 uv pip install -e .
 
-# 6. Запусти тести — має бути 184 passed
+# 6. Запусти тести — має бути 195 passed
 uv run pytest -v
 # або
 make test
 
 # Очікуваний вивід:
-# 184 passed, 44 warnings in ~4s
+# 195 passed, 144 warnings in ~3s
 # warnings — DeprecationWarning для datetime.utcnow() (не критично)
 
 # 7. Перевір лінт, форматування та типи

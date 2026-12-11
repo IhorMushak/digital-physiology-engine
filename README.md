@@ -4,7 +4,7 @@
 
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115-green)
-![Tests 189 passed](https://img.shields.io/badge/tests-189%20passed-brightgreen)
+![Tests 195 passed](https://img.shields.io/badge/tests-195%20passed-brightgreen)
 ![mypy strict](https://img.shields.io/badge/mypy-strict%20clean-brightgreen)
 ![ruff](https://img.shields.io/badge/ruff-clean-brightgreen)
 ![License MIT](https://img.shields.io/badge/license-MIT-blue)
@@ -424,7 +424,7 @@ curl -X POST http://localhost:8014/alerts/test -H "X-API-Key: $DPE_API_KEY" | jq
 | `make install` / `uv sync --frozen` | Встановити залежності за `uv.lock` |
 | `make dev` | Запуск з reload на 8000 (`dpe.api.main:app`) |
 | `uv run uvicorn dpe.api.main:app --app-dir src --port 8014 --reload` | Запуск на 8014 (LIVE) |
-| `make test` / `uv run pytest -v` | 184 тести (pytest + pytest-asyncio) |
+| `make test` / `uv run pytest -v` | 195 тестів (pytest + pytest-asyncio) |
 | `make test-cov` | З покриттям |
 | `make lint` | `ruff check src/ tests/` |
 | `make lint-fix` | `ruff check --fix` |
@@ -436,7 +436,7 @@ curl -X POST http://localhost:8014/alerts/test -H "X-API-Key: $DPE_API_KEY" | jq
 | `make clean` | Видалити `__pycache__`, `.mypy_cache` тощо |
 
 ```bash
-uv run pytest -q                    # 184 passed
+uv run pytest -q                    # 195 passed
 uv run ruff check src/ tests/       # All checks passed
 uv run ruff format --check src/ tests/
 uv run mypy src/                    # Success: no issues found in 25 source files
@@ -566,7 +566,7 @@ digital-physiology-engine/
 │   ├── api/
 │   │   └── main.py           # FastAPI: 12 REST + 1 WS + dashboard
 │   └── dashboard/            # (static обслуговується з /static)
-├── tests/                    # 184 тести
+├── tests/                    # 195 тестів
 │   ├── test_api.py           # health, symbols, vital_signs, state, alerts, ws
 │   ├── test_alerts.py        # check, dispatch, cooldown, SSRF
 │   ├── test_causal_graph.py  # часові вікна, лаги, min_samples
