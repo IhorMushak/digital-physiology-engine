@@ -8,6 +8,21 @@
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
     <link rel="alternate icon" href="/static/favicon.ico">
     <link rel="apple-touch-icon" href="/static/favicon.png">
+    <script>
+        // Apply the persisted theme/language before the first paint so dark
+        // and EN users never see a flash of the default light/uk UI.
+        (function () {
+            try {
+                var t = localStorage.getItem('theme');
+                if (t !== 'dark' && t !== 'light') t = 'light';
+                var l = localStorage.getItem('lang');
+                if (l !== 'uk' && l !== 'en') l = 'uk';
+                var el = document.documentElement;
+                el.setAttribute('data-theme', t);
+                el.setAttribute('lang', l);
+            } catch (e) { /* storage unavailable - keep the defaults */ }
+        })();
+    </script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
     <style>
@@ -336,6 +351,11 @@
         @media (prefers-reduced-motion: reduce) {
             .orb, .live-dot.beat { animation: none; }
         }
+        :focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 2px;
+        }
+        .last-update.stale { color: var(--danger); }
     </style>
 </head>
 <body>
@@ -368,7 +388,7 @@
             </div>
         </div>
         <div class="profile-actions">
-            <button type="button" id="theme-toggle" class="pill" title="Theme">🌙</button>
+            <button type="button" id="theme-toggle" class="pill" title="Toggle theme" aria-label="Toggle theme" aria-pressed="false">🌙</button>
             <select id="lang" class="pill select" aria-label="Language">
                 <option value="uk">🇺🇦 UA</option>
                 <option value="en">🇬🇧 EN</option>
@@ -438,7 +458,7 @@
                         <div class="ring-label" data-i18n="composite_label">composite</div>
                     </div>
                 </div>
-                <div class="radar-wrap"><canvas id="vitals-radar"></canvas></div>
+                <div class="radar-wrap"><canvas id="vitals-radar" role="img"></canvas></div>
                 <div class="pulse-copy">
                     <span id="state-alert" class="state-chip state-healthy">HEALTHY</span>
                     <p id="state-narrative">Організм функціонує нормально.</p>
@@ -510,15 +530,15 @@
         <section class="tile">
             <div class="tile-head">
                 <div class="tile-title" data-i18n="chart_title">📈 Composite — історія</div>
-                <div class="range-switch" id="chart-range">
-                    <button type="button" class="range-btn active" data-hours="live" data-i18n="range_live">live</button>
-                    <button type="button" class="range-btn" data-hours="1">1h</button>
-                    <button type="button" class="range-btn" data-hours="6">6h</button>
-                    <button type="button" class="range-btn" data-hours="24">24h</button>
-                    <button type="button" class="range-btn" data-hours="168">7d</button>
+                <div class="range-switch" id="chart-range" role="group" aria-label="History range">
+                    <button type="button" class="range-btn active" data-hours="live" data-i18n="range_live" aria-pressed="true">live</button>
+                    <button type="button" class="range-btn" data-hours="1" aria-pressed="false">1h</button>
+                    <button type="button" class="range-btn" data-hours="6" aria-pressed="false">6h</button>
+                    <button type="button" class="range-btn" data-hours="24" aria-pressed="false">24h</button>
+                    <button type="button" class="range-btn" data-hours="168" aria-pressed="false">7d</button>
                 </div>
             </div>
-            <div class="chart-box"><canvas id="state-chart"></canvas></div>
+            <div class="chart-box"><canvas id="state-chart" role="img"></canvas></div>
         </section>
 
         <!-- Alerts -->
@@ -570,7 +590,7 @@
          a configured sponsor_url. Hidden by default for self-hosted setups. -->
     <p class="support-links" id="support-links" style="display:none;"></p>
     <p class="footer-links">
-        <span data-i18n="footer_ws">WS</span> <span id="ws-status" class="badge">connecting</span> • <span data-i18n="footer_rest">REST fallback кожні 3с</span> • <span data-i18n="footer_api">API:</span>
+        <span data-i18n="footer_ws">WS</span> <span id="ws-status" class="badge" aria-live="polite">connecting</span> • <span data-i18n="footer_rest">REST fallback кожні 3с</span> • <span data-i18n="footer_api">API:</span>
         <a href="/health">/health</a><a href="/vital_signs">/vital_signs</a><a href="/state">/state</a><a href="/narrative">/narrative</a><a href="/alerts?limit=5">/alerts</a><a href="/causal_graph">/causal_graph</a><a href="/symbols">/symbols</a><a href="/tickers">/tickers</a>
     </p>
 </footer>
@@ -612,6 +632,18 @@
             vs_vol: "обʼєм",
             vs_funding: "фандинг",
             vs_longs: "лонги",
+            a11y_theme: "Перемкнути тему",
+            a11y_language: "Мова",
+            a11y_history_range: "Діапазон історії",
+            a11y_chart_history: "Графік історії composite",
+            a11y_radar: "Радар шести вітальних знаків",
+            status_stale: "дані застарілі",
+            trend_up: "зростання",
+            trend_down: "падіння",
+            status_connecting: "зʼєднання",
+            status_connected: "зʼєднано",
+            status_disconnected: "розʼєднано",
+            status_error: "помилка",
             narrative_title: "📝 Narrative — чому стан",
             narrative_loading: "Завантаження narrative...",
             narrative_fetching: "Отримання /narrative кожні 3с...",
@@ -715,6 +747,18 @@
             vs_vol: "vol",
             vs_funding: "funding",
             vs_longs: "longs",
+            a11y_theme: "Toggle theme",
+            a11y_language: "Language",
+            a11y_history_range: "History range",
+            a11y_chart_history: "Composite history chart",
+            a11y_radar: "Six vital signs radar",
+            status_stale: "data stale",
+            trend_up: "up",
+            trend_down: "down",
+            status_connecting: "connecting",
+            status_connected: "connected",
+            status_disconnected: "disconnected",
+            status_error: "error",
             narrative_title: "📝 Narrative — why this state",
             narrative_loading: "Loading narrative...",
             narrative_fetching: "Fetching /narrative every 3s...",
@@ -830,9 +874,23 @@
             else el.insertBefore(document.createTextNode(value + ' '), el.firstChild);
         });
         const sel = document.getElementById('lang');
-        if(sel) sel.value = currentLang;
+        if(sel){
+            sel.value = currentLang;
+            sel.setAttribute('aria-label', t('a11y_language'));
+        }
         const themeBtn = document.getElementById('theme-toggle');
-        if(themeBtn) themeBtn.textContent = currentTheme === 'dark' ? t('theme_light') : t('theme_dark');
+        if(themeBtn){
+            themeBtn.textContent = currentTheme === 'dark' ? t('theme_light') : t('theme_dark');
+            themeBtn.setAttribute('aria-label', t('a11y_theme'));
+            themeBtn.title = t('a11y_theme');
+            themeBtn.setAttribute('aria-pressed', String(currentTheme === 'dark'));
+        }
+        const rangeGroup = document.getElementById('chart-range');
+        if(rangeGroup) rangeGroup.setAttribute('aria-label', t('a11y_history_range'));
+        const stateChart = document.getElementById('state-chart');
+        if(stateChart) stateChart.setAttribute('aria-label', t('a11y_chart_history'));
+        const radarChart = document.getElementById('vitals-radar');
+        if(radarChart) radarChart.setAttribute('aria-label', t('a11y_radar'));
         if(window._lastState) updateState(window._lastState, true);
         if(window._lastVital) updateUI(window._lastVital, true);
         const causalEl = document.getElementById('causal-edges');
@@ -847,8 +905,12 @@
         localStorage.setItem('theme', currentTheme);
         document.documentElement.setAttribute('data-theme', currentTheme);
         const btn = document.getElementById('theme-toggle');
-        if(btn) btn.textContent = currentTheme === 'dark' ? t('theme_light') : t('theme_dark');
-        [chart, radar].forEach(c => { if(c) c.update(); });
+        if(btn){
+            btn.textContent = currentTheme === 'dark' ? t('theme_light') : t('theme_dark');
+            btn.setAttribute('aria-pressed', String(currentTheme === 'dark'));
+        }
+        const noMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        [chart, radar].forEach(c => { if(c) c.update(noMotion ? 'none' : undefined); });
     }
 
     // ===== Charts =====
@@ -923,8 +985,8 @@
         if(!el) return;
         const prev = prevScores[id];
         if(prev === undefined){ el.textContent = '→'; el.className = 'trend flat'; }
-        else if(score > prev + 1){ el.textContent = '↗'; el.className = 'trend up'; el.title = 'up ' + (score - prev).toFixed(0); }
-        else if(score < prev - 1){ el.textContent = '↘'; el.className = 'trend down'; el.title = 'down ' + (prev - score).toFixed(0); }
+        else if(score > prev + 1){ el.textContent = '↗'; el.className = 'trend up'; el.title = t('trend_up') + ' +' + (score - prev).toFixed(0); }
+        else if(score < prev - 1){ el.textContent = '↘'; el.className = 'trend down'; el.title = t('trend_down') + ' −' + (prev - score).toFixed(0); }
         else { el.textContent = '→'; el.className = 'trend flat'; }
         prevScores[id] = score;
     }
@@ -937,6 +999,27 @@
     }
 
     let prevScores = {};
+
+    // Last known non-empty detail objects (components/metadata) per vital sign.
+    // The WebSocket stream carries only name/score/label, so without this cache
+    // the card details would flash to '-' on every WS tick until the next
+    // REST poll restores them.
+    const detailCache = {};
+    // Backend fallback payloads carry only marker keys and no real metrics
+    // (e.g. metadata {"error": ...} or {"note": ...} from the leverage
+    // exception branches, {"fallback": true} from _fallback). Such objects
+    // must NOT evict the last real values from the cache.
+    const FALLBACK_ONLY_KEYS = ['error', 'note', 'fallback'];
+    function isFallbackOnly(obj){
+        const keys = Object.keys(obj);
+        return keys.length > 0 && keys.every(k => FALLBACK_ONLY_KEYS.includes(k));
+    }
+    function vitalDetail(v, key, field){
+        const fresh = v[key] && v[key][field];
+        const ck = key + ':' + field;
+        if(fresh && Object.keys(fresh).length && !isFallbackOnly(fresh)) detailCache[ck] = fresh;
+        return detailCache[ck] || fresh || {};
+    }
 
     // ===== Sidebar mini vitals =====
     function renderMiniVitals(v){
@@ -971,9 +1054,10 @@
     function updateUI(v, isRerender){
         if(!v) return;
         window._lastVital = v;
-        // The WebSocket stream carries only name/score/label - `components`
-        // arrives with the REST snapshot, so it must be treated as optional.
-        const comp = (key) => (v[key] && v[key].components) || {};
+        // The WebSocket stream carries only name/score/label - `components` and
+        // `metadata` arrive with the REST snapshot; the cache above keeps the
+        // last known values visible between REST polls.
+        const comp = (key) => vitalDetail(v, key, 'components');
 
         setBar('liquidity-bar', v.liquidity.score);
         updateTrend('liquidity-trend', v.liquidity.score);
@@ -995,8 +1079,8 @@
         updateTrend('leverage-trend', v.leverage.score);
         document.getElementById('leverage-label').textContent = translateLabel(v.leverage.label);
         // Leverage raw market values live in `metadata` (funding_rate, longs_proportion);
-        // the WS stream omits them, so fall back to '-' until the next REST poll.
-        const levMeta = (v.leverage && v.leverage.metadata) || {};
+        // kept from the cache when a WS tick arrives without them.
+        const levMeta = vitalDetail(v, 'leverage', 'metadata');
         document.getElementById('leverage-funding').textContent = levMeta.funding_rate != null ? (levMeta.funding_rate * 100).toFixed(4) + '%' : '-';
         document.getElementById('leverage-longs').textContent = levMeta.longs_proportion != null ? Math.round(levMeta.longs_proportion * 100) + '%' : '-';
 
@@ -1102,7 +1186,9 @@
     function setChartMode(mode){
         chartMode = mode;
         document.querySelectorAll('#chart-range .range-btn').forEach(b => {
-            b.classList.toggle('active', b.dataset.hours === String(mode));
+            const on = b.dataset.hours === String(mode);
+            b.classList.toggle('active', on);
+            b.setAttribute('aria-pressed', String(on));
         });
         if(mode === 'live'){
             chart.data.labels = [];
@@ -1452,6 +1538,11 @@
             const rs = await fetch('/state');
             if(rs.ok){ const s = await rs.json(); updateState(s); pushChart(s.composite_score); }
             beat();
+            const lastUpd = document.getElementById('last-update');
+            if(lastUpd){
+                if(rs.ok){ lastUpd.classList.remove('stale'); lastUpd.removeAttribute('title'); }
+                else { lastUpd.classList.add('stale'); lastUpd.title = t('status_stale'); }
+            }
             const status = document.getElementById('chart-status');
             if(chartMode === 'live'){
                 status.textContent = t('chart_live') + ' ' + new Date().toLocaleTimeString();
@@ -1461,7 +1552,9 @@
         }catch(e){
             console.error('fetchVital failed', e);
             const status = document.getElementById('chart-status');
-            if(status){ status.textContent = 'fetch error'; status.className = 'badge badge-danger'; }
+            if(status){ status.textContent = t('status_error'); status.className = 'badge badge-danger'; }
+            const lastUpd = document.getElementById('last-update');
+            if(lastUpd){ lastUpd.classList.add('stale'); lastUpd.title = t('status_stale'); }
         }
     }
 
@@ -1471,7 +1564,8 @@
             const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
             ws = new WebSocket(`${proto}//${location.host}/ws/vital_signs`);
             const statusEl = document.getElementById('ws-status');
-            ws.onopen = () => { statusEl.textContent = 'connected'; statusEl.className = 'badge badge-ok'; };
+            statusEl.textContent = t('status_connecting');
+            ws.onopen = () => { statusEl.textContent = t('status_connected'); statusEl.className = 'badge badge-ok'; };
             ws.onmessage = (ev) => {
                 try{
                     const msg = JSON.parse(ev.data);
@@ -1483,8 +1577,8 @@
                     }
                 }catch(e){ console.error(e); }
             };
-            ws.onclose = () => { statusEl.textContent = 'disconnected'; statusEl.className = 'badge badge-warn'; setTimeout(connectWS, 3000); };
-            ws.onerror = () => { statusEl.textContent = 'error'; statusEl.className = 'badge badge-danger'; };
+            ws.onclose = () => { statusEl.textContent = t('status_disconnected'); statusEl.className = 'badge badge-warn'; setTimeout(connectWS, 3000); };
+            ws.onerror = () => { statusEl.textContent = t('status_error'); statusEl.className = 'badge badge-danger'; };
         }catch(e){ console.error('WS connect failed', e); }
     }
 
