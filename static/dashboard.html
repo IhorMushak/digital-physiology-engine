@@ -1,8 +1,9 @@
 <!DOCTYPE html>
-<html lang="uk">
+<html lang="uk" data-theme="light">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Digital Physiology Engine — Binance as a living organism: six vital signs, one market, four states of health.">
     <title>Digital Physiology Engine - Market Organism Monitor</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
     <link rel="alternate icon" href="/static/favicon.ico">
@@ -10,864 +11,1505 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
     <style>
-        body.bg-light { background: #f6f8fb !important; }
-        .header-card { background:#fff; border:1px solid #e3e7ee; border-radius: .75rem; box-shadow: 0 2px 8px rgba(0,0,0,.04); }
-        .organism-ascii { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:.68rem; color:#6c757d; letter-spacing:.08em; line-height:1; }
-        .vital-card { border:1px solid #e3e7ee; border-radius:.6rem; overflow:hidden; transition: box-shadow .15s; }
-        .vital-card:hover { box-shadow:0 4px 12px rgba(0,0,0,.07); }
-        .vital-card .card-header { font-size:.82rem; font-weight:600; padding:.45rem .6rem; background:#fff; border-bottom:1px solid #eef1f5; }
-        .vital-card .card-body { padding:.55rem .6rem; }
-        .vital-card .progress { height:18px; border-radius: 20px; background:#eef1f5; }
-        .vital-card .progress-bar { font-size:.7rem; font-weight:600; }
-        .trend { font-size:.75rem; margin-left:.35rem; }
-        .trend.up { color:#dc3545; }
-        .trend.down { color:#198754; }
-        .trend.flat { color:#6c757d; }
-        .equal-card { height:100%; }
-        #state-chart { max-height:220px; }
-        .narrative-severity-info { background:#198754; }
-        .table thead th { font-size:.72rem; text-transform:uppercase; letter-spacing:.04em; color:#6c757d; }
-        .footer-links a { text-decoration:none; margin-right:.5rem; font-size:.78rem; }
-        .mini-badge { font-size:.68rem; }
+        /* ============================================================
+           Digital Physiology Engine — dashboard theme
+           Visual language inspired by the project Ko-fi page:
+           soft accent tint, rounded tiles, pill buttons, tag chips,
+           a cover header with an overlapping avatar and a sticky
+           sidebar. Light and dark variants share the same tokens.
+           ============================================================ */
+        :root {
+            --accent: #467ceb;
+            --accent-ink: #3563c9;
+            --accent-soft: rgba(70, 124, 235, .12);
+            --accent-softer: rgba(70, 124, 235, .06);
+            --brand: #1ac0ff;
+            --bg: #ffffff;
+            --bg-tint: rgba(70, 124, 235, .05);
+            --surface: #ffffff;
+            --surface-2: #f6f8fc;
+            --surface-3: #eef2f9;
+            --border: #e5e9f0;
+            --border-strong: #d6dbe6;
+            --text: #1a1d24;
+            --text-dim: #6a7280;
+            --text-faint: #98a0ae;
+            --ok: #12b76a;
+            --warn: #f79009;
+            --info: #2e90fa;
+            --danger: #f04438;
+            --radius: 14px;
+            --radius-sm: 10px;
+            --shadow: 0 4px 20px rgba(16, 24, 40, .06);
+            --shadow-lg: 0 12px 40px rgba(16, 24, 40, .10);
+            --font: "DM Sans", "Nunito", -apple-system, BlinkMacSystemFont, "Segoe UI",
+                    Roboto, "Helvetica Neue", Arial, sans-serif;
+        }
+        [data-theme="dark"] {
+            --bg: #0f1218;
+            --bg-tint: rgba(70, 124, 235, .10);
+            --surface: #161b24;
+            --surface-2: #1d2430;
+            --surface-3: #252d3b;
+            --border: #262f3d;
+            --border-strong: #354052;
+            --text: #e7ecf3;
+            --text-dim: #98a2b3;
+            --text-faint: #667085;
+            --accent-soft: rgba(70, 124, 235, .20);
+            --accent-softer: rgba(70, 124, 235, .10);
+            --shadow: 0 4px 20px rgba(0, 0, 0, .35);
+            --shadow-lg: 0 12px 40px rgba(0, 0, 0, .45);
+        }
+
+        * { box-sizing: border-box; }
+        html, body { height: 100%; }
+        body {
+            margin: 0;
+            font-family: var(--font);
+            color: var(--text);
+            background:
+                linear-gradient(0deg, rgba(0, 0, 0, .03) 0%, rgba(0, 0, 0, .03) 100%),
+                linear-gradient(0deg, var(--bg-tint) 0%, var(--bg-tint) 100%),
+                var(--bg);
+            background-attachment: fixed;
+            -webkit-font-smoothing: antialiased;
+        }
+        a { color: var(--accent); text-decoration: none; }
+        a:hover { color: var(--accent-ink); text-decoration: underline; }
+        [data-theme="dark"] a:hover { color: #7ba4f5; }
+
+        /* ── Cover ─────────────────────────────────────────────── */
+        .cover {
+            position: relative;
+            height: 190px;
+            overflow: hidden;
+            background:
+                radial-gradient(120% 160% at 12% 0%, #5b8df0 0%, rgba(91, 141, 240, 0) 55%),
+                radial-gradient(100% 150% at 88% 10%, #1ac0ff 0%, rgba(26, 192, 255, 0) 48%),
+                linear-gradient(120deg, #467ceb 0%, #2f56b8 52%, #16255c 100%);
+        }
+        .cover-art { position: absolute; inset: 0; }
+        .orb {
+            position: absolute; border-radius: 50%;
+            background: radial-gradient(circle at 35% 35%, rgba(255, 255, 255, .38), rgba(255, 255, 255, 0) 70%);
+            filter: blur(2px);
+            animation: breathe 3s ease-in-out infinite;
+        }
+        .orb-a { width: 260px; height: 260px; left: 6%;  top: -90px; opacity: .55; }
+        .orb-b { width: 180px; height: 180px; right: 14%; top: -40px; opacity: .40; animation-delay: .4s; }
+        .orb-c { width: 120px; height: 120px; right: 34%; bottom: -50px; opacity: .30; animation-delay: .8s; }
+        @keyframes breathe {
+            0%, 100% { transform: scale(1); opacity: .35; }
+            50%      { transform: scale(1.08); opacity: .65; }
+        }
+        .cover-wave { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 54px; opacity: .5; }
+
+        /* ── Profile row ───────────────────────────────────────── */
+        .profile-wrap { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
+        .profile-row {
+            display: flex; flex-wrap: wrap; gap: 16px;
+            align-items: flex-end; justify-content: space-between;
+            margin-top: -53px; position: relative; z-index: 3;
+        }
+        .profile-id { display: flex; align-items: flex-end; gap: 16px; min-width: 0; }
+        .avatar {
+            width: 115px; height: 115px; min-width: 115px;
+            border-radius: 100%; border: 3px solid var(--surface);
+            background: var(--surface); object-fit: cover;
+            box-shadow: 0 4px 20px rgba(149, 185, 193, .28);
+        }
+        .profile-text { padding-bottom: 10px; min-width: 0; }
+        .profile-text h1 {
+            font-size: 22px; font-weight: 700; line-height: 30px; margin: 0;
+            color: var(--text); letter-spacing: -.01em;
+        }
+        .profile-handle {
+            display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+            font-size: 14px; color: var(--text-dim); margin-top: 2px;
+        }
+        .last-update { font-size: 13px; color: var(--text-faint); }
+        .live-dot {
+            width: 8px; height: 8px; border-radius: 50%; background: var(--ok);
+            box-shadow: 0 0 0 0 rgba(18, 183, 106, .55); display: inline-block;
+        }
+        .live-dot.beat { animation: beat .9s ease-out; }
+        @keyframes beat {
+            0%   { box-shadow: 0 0 0 0 rgba(18, 183, 106, .55); }
+            70%  { box-shadow: 0 0 0 9px rgba(18, 183, 106, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(18, 183, 106, 0); }
+        }
+        .profile-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+        .profile-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-bottom: 12px; }
+
+        /* ── Pills, tags, badges ───────────────────────────────── */
+        .pill {
+            display: inline-flex; align-items: center; gap: 6px;
+            border-radius: 100px; padding: 7px 16px;
+            font-size: 14px; font-weight: 600; line-height: 1.4;
+            border: 1px solid var(--border-strong); background: var(--surface);
+            color: var(--text); cursor: pointer; transition: .18s ease;
+            white-space: nowrap;
+        }
+        .pill:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; }
+        .pill.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+        .pill.primary:hover { background: var(--accent-ink); border-color: var(--accent-ink); color: #fff; }
+        .pill.select { padding-right: 10px; appearance: none; -webkit-appearance: none; }
+        .tag {
+            display: inline-block; padding: 3px 10px; border-radius: 100px;
+            background: var(--accent-soft); color: var(--accent);
+            font-size: 12px; font-weight: 700; letter-spacing: .01em;
+        }
+        .tag.plain { background: var(--surface-3); color: var(--text-dim); }
+        .badge {
+            display: inline-block; padding: 4px 10px; border-radius: 100px;
+            font-size: 12px; font-weight: 700; line-height: 1.5;
+            background: var(--surface-3); color: var(--text-dim);
+        }
+        .badge-soft { background: var(--accent-soft); color: var(--accent); }
+        .badge-ok { background: rgba(18, 183, 106, .14); color: var(--ok); }
+        .badge-warn { background: rgba(247, 144, 9, .16); color: var(--warn); }
+        .badge-info { background: rgba(46, 144, 250, .14); color: var(--info); }
+        .badge-danger { background: rgba(240, 68, 56, .14); color: var(--danger); }
+
+        /* ── Layout ────────────────────────────────────────────── */
+        .layout {
+            max-width: 1080px; margin: 0 auto; padding: 20px 16px 40px;
+            display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px;
+            align-items: start;
+        }
+        .sidebar { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 16px; }
+        .main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+        .two-col { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 16px; }
+
+        .tile {
+            background: var(--surface); border: 1px solid var(--border);
+            border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow);
+        }
+        .tile-head {
+            display: flex; align-items: center; justify-content: space-between;
+            gap: 10px; flex-wrap: wrap; margin-bottom: 12px;
+        }
+        .tile-title { font-size: 15px; font-weight: 700; color: var(--text); }
+        .tile-sub { font-size: 12px; color: var(--text-faint); }
+        .muted { color: var(--text-dim); }
+        .faint { color: var(--text-faint); }
+        .about-text { font-size: 13.5px; line-height: 1.55; color: var(--text-dim); margin: 0 0 12px; }
+        .link-list { list-style: none; margin: 0; padding: 0; font-size: 13.5px; }
+        .link-list li { padding: 5px 0; border-bottom: 1px dashed var(--border); }
+        .link-list li:last-child { border-bottom: 0; }
+
+        /* ── Mini vitals (sidebar) ─────────────────────────────── */
+        .mini-vitals { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 9px; }
+        .mini-vitals li { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; }
+        .mini-name { font-size: 13px; color: var(--text-dim); }
+        .mini-score { font-size: 13px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+        .mini-track {
+            grid-column: 1 / -1; height: 6px; border-radius: 100px;
+            background: var(--surface-3); overflow: hidden;
+        }
+        .mini-fill { height: 100%; border-radius: 100px; width: 0; transition: width .4s ease; }
+
+        /* ── Pulse tile ────────────────────────────────────────── */
+        .pulse-grid { display: grid; grid-template-columns: 132px 190px minmax(0, 1fr); gap: 18px; align-items: center; }
+        .ring-wrap { position: relative; width: 132px; height: 132px; }
+        .ring { width: 132px; height: 132px; transform: rotate(-90deg); }
+        .ring-track { fill: none; stroke: var(--surface-3); stroke-width: 11; }
+        .ring-value {
+            fill: none; stroke: var(--ok); stroke-width: 11; stroke-linecap: round;
+            transition: stroke-dashoffset .6s ease, stroke .4s ease;
+        }
+        .ring-center {
+            position: absolute; inset: 0; display: flex; flex-direction: column;
+            align-items: center; justify-content: center; gap: 2px;
+        }
+        .ring-number { font-size: 34px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+        .ring-label { font-size: 11px; text-transform: uppercase; letter-spacing: .09em; color: var(--text-faint); }
+        .radar-wrap { height: 168px; }
+        .pulse-copy { min-width: 0; }
+        .state-chip {
+            display: inline-block; padding: 6px 14px; border-radius: 100px;
+            font-size: 15px; font-weight: 800; letter-spacing: .02em;
+            background: var(--surface-3); color: var(--text);
+        }
+        .state-healthy { background: rgba(18, 183, 106, .14); color: var(--ok); }
+        .state-tension { background: rgba(247, 144, 9, .16); color: var(--warn); }
+        .state-stress  { background: rgba(46, 144, 250, .14); color: var(--info); }
+        .state-shock   { background: rgba(240, 68, 56, .14); color: var(--danger); }
+        .pulse-copy p { margin: 10px 0 0; font-size: 13.5px; line-height: 1.55; color: var(--text-dim); }
+        .rec {
+            margin-top: 12px; padding: 10px 12px; border-radius: var(--radius-sm);
+            background: var(--surface-2); border-left: 4px solid var(--accent);
+            font-size: 13px; line-height: 1.5;
+        }
+        .rec.critical { border-left-color: var(--danger); }
+        .rec.warning { border-left-color: var(--warn); }
+        .rec strong { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--text-faint); }
+
+        /* ── Vitals grid ───────────────────────────────────────── */
+        .vitals-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); gap: 12px; }
+        .vital {
+            border: 1px solid var(--border); border-radius: var(--radius-sm);
+            padding: 12px; background: var(--surface); transition: box-shadow .18s, transform .18s;
+        }
+        .vital:hover { box-shadow: var(--shadow); transform: translateY(-1px); }
+        .vital-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+        .vital-name { font-size: 13.5px; font-weight: 700; }
+        .vital-score { font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
+        .progress {
+            height: 8px; border-radius: 100px; background: var(--surface-3);
+            margin: 9px 0 7px; overflow: hidden; display: flex;
+        }
+        .progress-bar { font-size: 0; transition: width .45s ease; }
+        .vital-meta { font-size: 12px; color: var(--text-faint); display: flex; gap: 6px; flex-wrap: wrap; }
+        .trend { font-size: 12px; font-weight: 700; }
+        .trend.up { color: var(--danger); }
+        .trend.down { color: var(--ok); }
+        .trend.flat { color: var(--text-faint); }
+
+        /* ── Chart ─────────────────────────────────────────────── */
+        .range-switch { display: inline-flex; gap: 4px; background: var(--surface-2); padding: 3px; border-radius: 100px; }
+        .range-btn {
+            border: 0; background: transparent; color: var(--text-dim);
+            font: inherit; font-size: 12px; font-weight: 700; padding: 4px 12px;
+            border-radius: 100px; cursor: pointer; transition: .15s;
+        }
+        .range-btn:hover { color: var(--accent); }
+        .range-btn.active { background: var(--surface); color: var(--accent); box-shadow: var(--shadow); }
+        .chart-box { height: 260px; position: relative; }
+
+        /* ── Tables ────────────────────────────────────────────── */
+        .table { width: 100%; border-collapse: collapse; color: var(--text); }
+        .table thead th {
+            font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em;
+            color: var(--text-faint); text-align: left; padding: 8px 10px;
+            border-bottom: 1px solid var(--border);
+        }
+        .table tbody td { padding: 9px 10px; font-size: 13px; border-bottom: 1px solid var(--border); vertical-align: top; }
+        .table tbody tr:last-child td { border-bottom: 0; }
+        .table tbody tr.clickable { cursor: pointer; }
+        .table tbody tr.clickable:hover { background: var(--surface-2); }
+        .table tbody tr.active { background: var(--accent-softer); }
+        .table .num { font-variant-numeric: tabular-nums; }
+        .up { color: var(--ok); }
+        .down { color: var(--danger); }
+        .detail-box {
+            white-space: pre-wrap; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+            padding: 10px; line-height: 1.4; color: var(--text);
+        }
+
+        /* ── Misc ──────────────────────────────────────────────── */
+        .drivers { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+        .drivers li {
+            font-size: 12px; padding: 4px 10px; border-radius: 100px;
+            background: var(--surface-2); color: var(--text-dim); font-weight: 600;
+        }
+        .segment { border-left: 3px solid var(--accent); padding: 2px 0 2px 10px; margin-bottom: 8px; }
+        .segment.critical { border-left-color: var(--danger); }
+        .segment.warning { border-left-color: var(--warn); }
+        .segment-title { font-size: 13px; font-weight: 700; }
+        .segment-body { font-size: 12.5px; color: var(--text-dim); line-height: 1.5; }
+        .footer {
+            max-width: 1080px; margin: 0 auto; padding: 8px 16px 40px;
+            text-align: center; color: var(--text-faint); font-size: 12.5px;
+        }
+        .footer-links a { margin: 0 6px; color: var(--text-dim); }
+        .footer-links a:hover { color: var(--accent); }
+        .support-links { margin: 0 0 8px; font-size: 13px; color: var(--text-dim); }
+        .interp { font-size: 13.5px; line-height: 1.6; color: var(--text-dim); }
+        .interp strong { color: var(--text); }
+
+        @media (max-width: 992px) {
+            .layout { grid-template-columns: 1fr; }
+            .sidebar { position: static; }
+            .two-col { grid-template-columns: 1fr; }
+        }
+        @media (max-width: 768px) {
+            .cover { height: 150px; }
+            .profile-row { margin-top: -42px; }
+            .avatar { width: 88px; height: 88px; min-width: 88px; }
+            .profile-text h1 { font-size: 19px; line-height: 26px; }
+            .pulse-grid { grid-template-columns: 1fr; justify-items: center; text-align: center; }
+            .pulse-copy { text-align: left; width: 100%; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .orb, .live-dot.beat { animation: none; }
+        }
     </style>
 </head>
-<body class="bg-light">
-    <div class="container py-3">
-        <!-- Header: title + organism ASCII + lang switcher + health badge -->
-        <div class="header-card d-flex flex-wrap justify-content-between align-items-center p-3 mb-3 gap-3">
-            <div class="d-flex align-items-center gap-3">
-                <div style="width:42px;height:42px;flex-shrink:0;">
-                    <img src="/static/favicon.svg" alt="logo" width="42" height="42" style="border-radius:10px; display:block;">
-                </div>
-                <div>
-                    <h1 class="h5 mb-1" data-i18n="title">🧬 Digital Physiology Engine</h1>
-                    <p class="small text-muted mb-1" data-i18n="subtitle">Binance як живий організм — 6 vital signs в реальному часі. <span id="last-update" class="badge bg-light text-dark border"></span></p>
-                    <div class="organism-ascii d-none d-md-block" data-i18n="organism_ascii">◉──◉──◉  organism pulse  ◉──◉──◉  •  heartbeat 3s</div>
-                </div>
-            </div>
-            <div class="d-flex flex-column align-items-end gap-2">
-                <div class="d-flex align-items-center gap-2">
-                    <label for="lang" class="small text-muted mb-0" data-i18n="lang_label">Мова:</label>
-                    <select id="lang" class="form-select form-select-sm" style="width:auto; min-width:110px;">
-                        <option value="uk">🇺🇦 UA</option>
-                        <option value="en">🇬🇧 EN</option>
-                    </select>
-                </div>
-                <div class="text-end">
-                    <div class="small text-muted" data-i18n="health_label">Стан організму:</div>
-                    <div><span id="health-status" class="badge bg-success">HEALTHY</span> <small id="health-detail" class="text-muted"></small></div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Row 1: 6 vital signs in 2 rows of 3 compact with trend arrows -->
-        <div class="row g-3 mb-3">
-            <div class="col-12 col-sm-6 col-md-4">
-                <div class="card vital-card equal-card" id="card-liquidity">
-                    <div class="card-header d-flex justify-content-between align-items-center"><span><span data-i18n="vs_liquidity">🔴 Ліквідність</span> <span id="liquidity-trend" class="trend flat">→</span></span><span id="liquidity-label" class="badge bg-secondary">-</span></div>
-                    <div class="card-body">
-                        <div class="progress" style="height:18px"><div id="liquidity-bar" class="progress-bar bg-danger" role="progressbar" style="width:0%">0</div></div>
-                        <small class="text-muted"><span data-i18n="vs_spread">спред</span> <span id="liquidity-spread">-</span> • <span data-i18n="vs_depth">глибина</span> <span id="liquidity-depth">-</span></small>
-                    </div>
-                </div>
-            </div>
-            <div class="col-12 col-sm-6 col-md-4">
-                <div class="card vital-card equal-card" id="card-volatility">
-                    <div class="card-header d-flex justify-content-between align-items-center"><span><span data-i18n="vs_volatility">🟠 Волатильність</span> <span id="volatility-trend" class="trend flat">→</span></span><span id="volatility-label" class="badge bg-secondary">-</span></div>
-                    <div class="card-body">
-                        <div class="progress" style="height:18px"><div id="volatility-bar" class="progress-bar bg-warning" role="progressbar" style="width:0%">0</div></div>
-                        <small class="text-muted"><span data-i18n="vs_realized">реалізована</span> <span id="volatility-real">-</span>%</small>
-                    </div>
-                </div>
-            </div>
-            <div class="col-12 col-sm-6 col-md-4">
-                <div class="card vital-card equal-card" id="card-stress">
-                    <div class="card-header d-flex justify-content-between align-items-center"><span><span data-i18n="vs_stress">🟡 Стрес</span> <span id="stress-trend" class="trend flat">→</span></span><span id="stress-label" class="badge bg-secondary">-</span></div>
-                    <div class="card-body">
-                        <div class="progress" style="height:18px"><div id="stress-bar" class="progress-bar bg-info" role="progressbar" style="width:0%">0</div></div>
-                        <small class="text-muted"><span data-i18n="vs_liq_velocity">швидкість ліквідацій</span> <span id="stress-liq">-</span></small>
-                    </div>
-                </div>
-            </div>
-            <div class="col-12 col-sm-6 col-md-4">
-                <div class="card vital-card equal-card" id="card-leverage">
-                    <div class="card-header d-flex justify-content-between align-items-center"><span><span data-i18n="vs_leverage">🟢 Леверидж</span> <span id="leverage-trend" class="trend flat">→</span></span><span id="leverage-label" class="badge bg-secondary">-</span></div>
-                    <div class="card-body">
-                        <div class="progress" style="height:18px"><div id="leverage-bar" class="progress-bar bg-primary" role="progressbar" style="width:0%">0</div></div>
-                        <small class="text-muted" data-i18n="vs_placeholder">плейсхолдер</small>
-                    </div>
-                </div>
-            </div>
-            <div class="col-12 col-sm-6 col-md-4">
-                <div class="card vital-card equal-card" id="card-fear">
-                    <div class="card-header d-flex justify-content-between align-items-center"><span><span data-i18n="vs_fear">🔵 Страх</span> <span id="fear-trend" class="trend flat">→</span></span><span id="fear-label" class="badge bg-secondary">-</span></div>
-                    <div class="card-body">
-                        <div class="progress" style="height:18px"><div id="fear-bar" class="progress-bar bg-secondary" role="progressbar" style="width:0%">0</div></div>
-                        <small class="text-muted"><span data-i18n="vs_fg">F&G</span> <span id="fear-value">-</span></small>
-                    </div>
-                </div>
-            </div>
-            <div class="col-12 col-sm-6 col-md-4">
-                <div class="card vital-card equal-card" id="card-activity">
-                    <div class="card-header d-flex justify-content-between align-items-center"><span><span data-i18n="vs_activity">🟣 Активність</span> <span id="activity-trend" class="trend flat">→</span></span><span id="activity-label" class="badge bg-secondary">-</span></div>
-                    <div class="card-body">
-                        <div class="progress" style="height:18px"><div id="activity-bar" class="progress-bar bg-success" role="progressbar" style="width:0%">0</div></div>
-                        <small class="text-muted"><span data-i18n="vs_vol">обʼєм</span> <span id="activity-vol">-</span></small>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Row 2: two columns left State+Chart right Narrative+Alerts -->
-        <div class="row g-3 mb-3">
-            <div class="col-12 col-lg-6 d-flex flex-column gap-3">
-                <div id="state-alert" class="alert alert-success mb-0">
-                    <h6 class="alert-heading mb-1"><span data-i18n="state_block_title">Стан:</span> <span id="state-display">HEALTHY</span> — <span data-i18n="composite_label">composite</span> <span id="composite-score">0</span>/100</h6>
-                    <p id="state-narrative" class="mb-0 small">Організм функціонує нормально.</p>
-                </div>
-                <div class="card equal-card">
-                    <div class="card-header d-flex justify-content-between align-items-center"><span data-i18n="chart_title">📈 Real-time Composite (останні 50 точок)</span><span id="chart-status" class="badge bg-light text-dark border" data-i18n="chart_polling">опитування /vital_signs кожні 3с</span></div>
-                    <div class="card-body"><canvas id="state-chart" height="140"></canvas></div>
-                </div>
-            </div>
-            <div class="col-12 col-lg-6 d-flex flex-column gap-3">
-                <div class="card border-primary equal-card" id="narrative-panel">
-                    <div class="card-header d-flex justify-content-between align-items-center">
-                        <span><span data-i18n="narrative_title">📝 Narrative — чому стан</span> <span id="narrative-state-badge" class="badge bg-secondary">—</span></span>
-                        <span id="narrative-severity" class="badge bg-light text-dark border" data-i18n="narrative_severity_loading">завантаження</span>
-                    </div>
-                    <div class="card-body">
-                        <h6 id="narrative-headline" class="card-title" data-i18n="narrative_loading">Завантаження narrative...</h6>
-                        <p id="narrative-summary" class="small text-muted" data-i18n="narrative_fetching">Отримання /narrative кожні 3с...</p>
-                        <div id="narrative-drivers-wrap" class="small">
-                            <strong data-i18n="narrative_drivers">Ключові драйвери:</strong>
-                            <ul id="narrative-drivers" class="mb-2 ps-3"></ul>
-                        </div>
-                        <div id="narrative-recommendation-wrap" class="alert alert-light small mb-0" style="border-left: 4px solid #0d6efd;">
-                            <strong data-i18n="narrative_recommendation">Рекомендація:</strong> <span id="narrative-recommendation">—</span>
-                        </div>
-                        <div id="narrative-segments" class="small mt-2"></div>
-                    </div>
-                </div>
-                <div class="card equal-card">
-                    <div class="card-header d-flex justify-content-between align-items-center"><span data-i18n="alerts_title">⚠️ Останні алерти (5)</span><span id="alerts-count" class="badge bg-light text-dark border">0</span></div>
-                    <div class="card-body p-0">
-                        <table class="table table-sm table-hover mb-0" id="alerts-table">
-                            <thead><tr><th data-i18n="alerts_time">Час</th><th data-i18n="alerts_sev">Рівень</th><th data-i18n="alerts_title_col">Заголовок</th><th data-i18n="alerts_comp">Композит</th></tr></thead>
-                            <tbody id="alerts-tbody"><tr><td colspan="4" class="text-center small text-muted" data-i18n="alerts_loading">завантаження /alerts...</td></tr></tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Row 3: two columns left Tickers right Causal -->
-        <div class="row g-3 mb-3">
-            <div class="col-12 col-lg-7">
-                <div class="card equal-card">
-                    <div class="card-header d-flex justify-content-between align-items-center">
-                        <span data-i18n="tickers_title">💱 Мульти-символьний монітор (BTC/ETH/SOL + funding)</span>
-                        <span class="small text-muted"><span data-i18n="tickers_symbols">символи:</span> <span id="symbols-count">-</span> • <span id="symbols-list" class="text-muted small"></span></span>
-                    </div>
-                    <div class="card-body p-0">
-                        <table class="table table-sm mb-0" id="symbols-table">
-                            <thead><tr><th data-i18n="tickers_symbol">Символ</th><th data-i18n="tickers_price">Ціна</th><th data-i18n="tickers_change">24г%</th><th data-i18n="tickers_volume">Обʼєм</th><th data-i18n="tickers_funding">Фандинг</th><th data-i18n="tickers_note">Примітка</th></tr></thead>
-                            <tbody id="tickers-tbody"><tr><td colspan="6" class="text-center small text-muted" data-i18n="tickers_loading">завантаження /tickers...</td></tr></tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-            <div class="col-12 col-lg-5">
-                <div class="card equal-card">
-                    <div class="card-header d-flex justify-content-between align-items-center"><span data-i18n="causal_title">🔗 Каузальний граф</span><span id="causal-status" class="badge bg-light text-dark border" data-i18n="causal_loading">завантаження</span></div>
-                    <div class="card-body small"><div id="causal-edges" class="text-muted" data-i18n="causal_loading">Отримання /causal_graph...</div></div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Bottom: Interpretation + footer -->
-        <div class="row mt-3">
-            <div class="col-12">
-                <h6><span data-i18n="interpretation_title">🧠 Інтерпретація поточного стану</span> <small class="text-muted" data-i18n="interpretation_update">(оновлюється з API)</small></h6>
-                <div id="interpretation" class="p-3 bg-white rounded border small" data-i18n="interpretation_loading">Завантаження...</div>
-            </div>
-        </div>
-
-        <hr class="mt-4">
-        <p class="text-center small text-muted footer-links">
-            <span data-i18n="footer_ws">WS</span> <span id="ws-status" class="badge bg-secondary">connecting</span> • <span data-i18n="footer_rest">REST fallback кожні 3с</span> • <span data-i18n="footer_api">API:</span>
-            <a href="/health">/health</a> <a href="/vital_signs">/vital_signs</a> <a href="/state">/state</a> <a href="/narrative">/narrative</a> <a href="/alerts?limit=5">/alerts</a> <a href="/causal_graph">/causal_graph</a> <a href="/symbols">/symbols</a> <a href="/tickers">/tickers</a>
-        </p>
-        <!-- Support links are opt-in: rendered only when GET /support returns
-             a configured sponsor_url. Hidden by default for self-hosted setups. -->
-        <p class="text-center small text-muted mt-1" id="support-links" style="display:none;"></p>
+<body>
+<div class="cover">
+    <div class="cover-art" aria-hidden="true">
+        <span class="orb orb-a"></span><span class="orb orb-b"></span><span class="orb orb-c"></span>
+        <svg class="cover-wave" viewBox="0 0 1200 54" preserveAspectRatio="none">
+            <path d="M0 40 H180 L210 40 L225 18 L245 50 L265 30 L280 40 H520 L550 40 L565 24 L585 46 L605 34 L620 40 H880 L910 40 L925 22 L945 48 L965 32 L980 40 H1200"
+                  fill="none" stroke="rgba(255,255,255,.75)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+        </svg>
     </div>
+</div>
 
-    <script>
-        // ===== i18n dictionary =====
-        const i18n = {
-            uk: {
-                title: "🧬 Digital Physiology Engine",
-                subtitle: "Binance як живий організм — 6 vital signs в реальному часі.",
-                organism_ascii: "◉──◉──◉  organism pulse  ◉──◉──◉  •  heartbeat 3s",
-                health_label: "Стан організму:",
-                lang_label: "Мова:",
-                vs_liquidity: "🔴 Ліквідність",
-                vs_volatility: "🟠 Волатильність",
-                vs_stress: "🟡 Стрес",
-                vs_leverage: "🟢 Леверидж",
-                vs_fear: "🔵 Страх",
-                vs_activity: "🟣 Активність",
-                vs_spread: "спред",
-                vs_depth: "глибина",
-                vs_realized: "реалізована",
-                vs_liq_velocity: "швидкість ліквідацій",
-                vs_placeholder: "плейсхолдер",
-                vs_fg: "F&G",
-                vs_vol: "обʼєм",
-                state_block_title: "Стан:",
-                composite_label: "composite",
-                time_in_state: "с у стані",
-                chart_title: "📈 Real-time Composite (останні 50 точок)",
-                chart_polling: "опитування /vital_signs кожні 3с",
-                chart_live: "live",
-                chart_history: "історія",
-                narrative_title: "📝 Narrative — чому стан",
-                narrative_loading: "Завантаження narrative...",
-                narrative_fetching: "Отримання /narrative кожні 3с...",
-                narrative_drivers: "Ключові драйвери:",
-                narrative_no_drivers: "немає драйверів — організм стабільний",
-                narrative_recommendation: "Рекомендація:",
-                narrative_severity_loading: "завантаження",
-                alerts_title: "⚠️ Останні алерти (5)",
-                alerts_time: "Час",
-                alerts_sev: "Рівень",
-                alerts_title_col: "Заголовок",
-                alerts_comp: "Композит",
-                alerts_loading: "завантаження /alerts...",
-                alerts_no: "немає алертів",
-                alerts_unavailable: "алерти недоступні",
-                tickers_title: "💱 Мульти-символьний монітор (BTC/ETH/SOL + funding)",
-                tickers_symbols: "символи:",
-                tickers_symbol: "Символ",
-                tickers_price: "Ціна",
-                tickers_change: "24г%",
-                tickers_volume: "Обʼєм",
-                tickers_funding: "Фандинг",
-                tickers_note: "Примітка",
-                tickers_loading: "завантаження /tickers...",
-                tickers_live: "live",
-                tickers_offline: "tickers недоступні (офлайн)",
-                causal_title: "🔗 Каузальний граф",
-                causal_loading: "Отримання /causal_graph...",
-                causal_no_edges: "Немає значущих каузальних звʼязків (потрібно >10 точок історії).",
-                causal_empty: "порожньо",
-                causal_error: "помилка",
-                interpretation_title: "🧠 Інтерпретація поточного стану",
-                interpretation_update: "(оновлюється з API)",
-                interpretation_loading: "Завантаження...",
-                footer_ws: "WS",
-                footer_rest: "REST fallback кожні 3с",
-                footer_api: "API:",
-                support_label: "Підтримати проєкт",
-                support_crypto: "BTC/USDT:",
-                state_HEALTHY: "ЗДОРОВИЙ",
-                state_TENSION: "НАПРУГА",
-                state_STRESS: "СТРЕС",
-                state_ACUTE_SHOCK: "ГОСТРИЙ ШОК",
-                severity_INFO: "ІНФО",
-                severity_WARNING: "УВАГА",
-                severity_CRITICAL: "КРИТИЧНО",
-                label_Healthy: "Здоровий",
-                label_Neutral: "Нейтрально",
-                label_Warning: "Попередження",
-                label_Critical: "Критично",
-                label_Low: "Низький",
-                label_Moderate: "Помірний",
-                label_High: "Високий",
-                label_Very_High: "Дуже високий",
-                label_Quiet: "Тихо",
-                label_Extreme_Fear: "Екстремальний страх",
-                label_Fear: "Страх",
-                label_Greed: "Жадібність",
-                label_Extreme_Greed: "Екстремальна жадібність",
-                label_Elevated: "Підвищений",
-                label_Tension: "Напруга",
-                label_Stress: "Стрес",
-                label_Acute_Shock: "Гострий шок",
-                label_Error: "Помилка",
-                label_Unknown: "Невідомо",
-                narrative_HEALTHY: "Організм збалансований. Ліквідність достатня, кореляції низькі. Можна працювати штатно.",
-                narrative_TENSION: "Накопичується напруга: 1-2 vital signs >60. Ринок не падає, але чутливий до тригера. Рекомендація — зменшити плече.",
-                narrative_STRESS: "Системний стрес: каскад ліквідацій, кореляція BTC/ETH/SOL ↑, спред розширюється. Уникати нових агресивних позицій.",
-                narrative_ACUTE_SHOCK: "Гостра фаза: ліквідність випарувалась, funding dislocation. Негайно знижувати експозицію, не ловити ножі."
+<div class="profile-wrap">
+    <div class="profile-row">
+        <div class="profile-id">
+            <img class="avatar" src="/static/favicon.svg" alt="Digital Physiology Engine">
+            <div class="profile-text">
+                <h1 data-i18n="title">Digital Physiology Engine</h1>
+                <div class="profile-handle">
+                    <span data-i18n="handle">github.com/IhorMushak/digital-physiology-engine</span>
+                    <span class="live-dot" id="live-dot" aria-hidden="true"></span>
+                    <span class="last-update" id="last-update"></span>
+                </div>
+                <div class="profile-tags">
+                    <span class="tag">Open&nbsp;Source</span>
+                    <span class="tag">MIT</span>
+                    <span class="tag plain" data-i18n="tag_selfhost">self-hostable</span>
+                </div>
+            </div>
+        </div>
+        <div class="profile-actions">
+            <button type="button" id="theme-toggle" class="pill" title="Theme">🌙</button>
+            <select id="lang" class="pill select" aria-label="Language">
+                <option value="uk">🇺🇦 UA</option>
+                <option value="en">🇬🇧 EN</option>
+            </select>
+            <!-- Support is opt-in: the link appears only when GET /support returns
+                 a configured sponsor_url. Built with DOM APIs, never innerHTML. -->
+            <a id="support-pill" class="pill primary" target="_blank" rel="noopener noreferrer" hidden></a>
+        </div>
+    </div>
+</div>
+
+<div class="layout">
+    <!-- ══ Sidebar ══ -->
+    <aside class="sidebar">
+        <section class="tile">
+            <div class="tile-title" data-i18n="about_title">About</div>
+            <p class="about-text" data-i18n="about_text">Ринок як живий організм: шість вітальних ознак, чотири стани здоровʼя, наратив і каузальний граф. Дані — публічні ендпоїнти Binance, без ключів і без телеметрії.</p>
+            <div class="profile-tags">
+                <span class="tag">Software</span>
+                <span class="tag plain" data-i18n="tag_nopaywall">no paywall</span>
+                <span class="tag plain" data-i18n="tag_notelemetry">no telemetry</span>
+            </div>
+        </section>
+
+        <section class="tile">
+            <div class="tile-head">
+                <div class="tile-title" data-i18n="summary_title">Стан організму</div>
+                <span id="health-status" class="badge badge-ok">HEALTHY</span>
+            </div>
+            <div class="faint" style="font-size:12.5px;" id="health-detail">—</div>
+            <ul class="mini-vitals" id="mini-vitals"></ul>
+        </section>
+
+        <section class="tile">
+            <div class="tile-title" data-i18n="links_title">Посилання</div>
+            <ul class="link-list">
+                <li><a href="https://github.com/IhorMushak/digital-physiology-engine" target="_blank" rel="noopener noreferrer">GitHub — digital-physiology-engine</a></li>
+                <li><a href="/health" target="_blank" rel="noopener noreferrer">/health</a></li>
+                <li><a href="/vital_signs" target="_blank" rel="noopener noreferrer">/vital_signs</a></li>
+                <li><a href="/state" target="_blank" rel="noopener noreferrer">/state</a></li>
+                <li><a href="/narrative" target="_blank" rel="noopener noreferrer">/narrative</a></li>
+                <li><a href="/alerts?limit=5" target="_blank" rel="noopener noreferrer">/alerts</a></li>
+                <li><a href="/causal_graph" target="_blank" rel="noopener noreferrer">/causal_graph</a></li>
+                <li><a href="/symbols" target="_blank" rel="noopener noreferrer">/symbols</a></li>
+                <li><a href="/tickers" target="_blank" rel="noopener noreferrer">/tickers</a></li>
+                <li><a href="/support" target="_blank" rel="noopener noreferrer">/support</a></li>
+            </ul>
+        </section>
+    </aside>
+
+    <!-- ══ Main column ══ -->
+    <main class="main">
+        <!-- Pulse: composite ring + vitals radar + state narrative -->
+        <section class="tile">
+            <div class="tile-head">
+                <div class="tile-title" data-i18n="pulse_title">Пульс організму</div>
+                <span id="chart-status" class="badge badge-soft" data-i18n="chart_polling">опитування /vital_signs кожні 3с</span>
+            </div>
+            <div class="pulse-grid">
+                <div class="ring-wrap">
+                    <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+                        <circle class="ring-track" cx="60" cy="60" r="52"></circle>
+                        <circle id="ring-value" class="ring-value" cx="60" cy="60" r="52"></circle>
+                    </svg>
+                    <div class="ring-center">
+                        <div class="ring-number" id="composite-score">0</div>
+                        <div class="ring-label" data-i18n="composite_label">composite</div>
+                    </div>
+                </div>
+                <div class="radar-wrap"><canvas id="vitals-radar"></canvas></div>
+                <div class="pulse-copy">
+                    <span id="state-alert" class="state-chip state-healthy">HEALTHY</span>
+                    <p id="state-narrative">Організм функціонує нормально.</p>
+                    <div class="rec" id="narrative-recommendation-wrap">
+                        <strong data-i18n="narrative_recommendation">Рекомендація:</strong>
+                        <span id="narrative-recommendation">—</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Narrative -->
+        <section class="tile" id="narrative-panel">
+            <div class="tile-head">
+                <div class="tile-title" data-i18n="narrative_title">📝 Narrative — чому стан</div>
+                <span id="narrative-state-badge" class="badge" data-dynamic>—</span>
+                <span id="narrative-severity" class="badge badge-soft" data-i18n="narrative_severity_loading">завантаження</span>
+            </div>
+            <h6 id="narrative-headline" class="tile-title" style="font-size:16px;" data-i18n="narrative_loading">Завантаження narrative...</h6>
+            <p id="narrative-summary" class="muted" style="font-size:13.5px; margin:6px 0 0;" data-i18n="narrative_fetching">Отримання /narrative кожні 3с...</p>
+            <div id="narrative-drivers-wrap">
+                <strong style="font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--text-faint);" data-i18n="narrative_drivers">Ключові драйвери:</strong>
+                <ul id="narrative-drivers" class="drivers"></ul>
+            </div>
+            <div id="narrative-segments" style="margin-top:12px;"></div>
+        </section>
+
+        <!-- Vital signs -->
+        <section class="tile">
+            <div class="tile-head">
+                <div class="tile-title" data-i18n="vitals_title">🫀 Вітальні знаки</div>
+                <span class="tile-sub" data-i18n="vitals_sub">шість показників, вище = гірше</span>
+            </div>
+            <div class="vitals-grid">
+                <div class="vital" id="card-liquidity">
+                    <div class="vital-head"><span class="vital-name"><span data-i18n="vs_liquidity">🔴 Ліквідність</span> <span id="liquidity-trend" class="trend flat">→</span></span><span id="liquidity-label" class="badge">-</span></div>
+                    <div class="progress"><div id="liquidity-bar" class="progress-bar" style="width:0%"></div></div>
+                    <div class="vital-meta"><span data-i18n="vs_spread">спред</span><span id="liquidity-spread">-</span><span>•</span><span data-i18n="vs_depth">глибина</span><span id="liquidity-depth">-</span></div>
+                </div>
+                <div class="vital" id="card-volatility">
+                    <div class="vital-head"><span class="vital-name"><span data-i18n="vs_volatility">🟠 Волатильність</span> <span id="volatility-trend" class="trend flat">→</span></span><span id="volatility-label" class="badge">-</span></div>
+                    <div class="progress"><div id="volatility-bar" class="progress-bar" style="width:0%"></div></div>
+                    <div class="vital-meta"><span data-i18n="vs_realized">реалізована</span><span id="volatility-real">-</span><span>%/хв</span></div>
+                </div>
+                <div class="vital" id="card-stress">
+                    <div class="vital-head"><span class="vital-name"><span data-i18n="vs_stress">🟡 Стрес</span> <span id="stress-trend" class="trend flat">→</span></span><span id="stress-label" class="badge">-</span></div>
+                    <div class="progress"><div id="stress-bar" class="progress-bar" style="width:0%"></div></div>
+                    <div class="vital-meta"><span data-i18n="vs_liq_velocity">швидкість ліквідацій</span><span id="stress-liq">-</span></div>
+                </div>
+                <div class="vital" id="card-leverage">
+                    <div class="vital-head"><span class="vital-name"><span data-i18n="vs_leverage">🟢 Леверидж</span> <span id="leverage-trend" class="trend flat">→</span></span><span id="leverage-label" class="badge">-</span></div>
+                    <div class="progress"><div id="leverage-bar" class="progress-bar" style="width:0%"></div></div>
+                    <div class="vital-meta"><span data-i18n="vs_funding">фандинг</span><span id="leverage-funding">-</span><span>•</span><span data-i18n="vs_longs">лонги</span><span id="leverage-longs">-</span></div>
+                </div>
+                <div class="vital" id="card-fear">
+                    <div class="vital-head"><span class="vital-name"><span data-i18n="vs_fear">🔵 Страх</span> <span id="fear-trend" class="trend flat">→</span></span><span id="fear-label" class="badge">-</span></div>
+                    <div class="progress"><div id="fear-bar" class="progress-bar" style="width:0%"></div></div>
+                    <div class="vital-meta"><span data-i18n="vs_fg">F&G</span><span id="fear-value">-</span></div>
+                </div>
+                <div class="vital" id="card-activity">
+                    <div class="vital-head"><span class="vital-name"><span data-i18n="vs_activity">🟣 Активність</span> <span id="activity-trend" class="trend flat">→</span></span><span id="activity-label" class="badge">-</span></div>
+                    <div class="progress"><div id="activity-bar" class="progress-bar" style="width:0%"></div></div>
+                    <div class="vital-meta"><span data-i18n="vs_vol">обʼєм</span><span id="activity-vol">-</span></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Composite history -->
+        <section class="tile">
+            <div class="tile-head">
+                <div class="tile-title" data-i18n="chart_title">📈 Composite — історія</div>
+                <div class="range-switch" id="chart-range">
+                    <button type="button" class="range-btn active" data-hours="live" data-i18n="range_live">live</button>
+                    <button type="button" class="range-btn" data-hours="1">1h</button>
+                    <button type="button" class="range-btn" data-hours="6">6h</button>
+                    <button type="button" class="range-btn" data-hours="24">24h</button>
+                    <button type="button" class="range-btn" data-hours="168">7d</button>
+                </div>
+            </div>
+            <div class="chart-box"><canvas id="state-chart"></canvas></div>
+        </section>
+
+        <!-- Alerts -->
+        <section class="tile">
+            <div class="tile-head">
+                <div class="tile-title" data-i18n="alerts_title">⚠️ Останні алерти</div>
+                <span id="alerts-count" class="badge badge-soft">0</span>
+            </div>
+            <table class="table" id="alerts-table">
+                <thead><tr><th data-i18n="alerts_time">Час</th><th data-i18n="alerts_sev">Рівень</th><th data-i18n="alerts_title_col">Заголовок</th><th data-i18n="alerts_comp">Композит</th></tr></thead>
+                <tbody id="alerts-tbody"></tbody>
+            </table>
+        </section>
+
+        <!-- Tickers + causal graph -->
+        <div class="two-col">
+            <section class="tile">
+                <div class="tile-head">
+                    <div class="tile-title" data-i18n="tickers_title">💱 Мульти-символьний монітор</div>
+                    <span class="tile-sub"><span data-i18n="tickers_symbols">символи:</span> <span id="symbols-count">-</span></span>
+                </div>
+                <table class="table" id="symbols-table">
+                    <thead><tr><th data-i18n="tickers_symbol">Символ</th><th data-i18n="tickers_price">Ціна</th><th data-i18n="tickers_change">24г%</th><th data-i18n="tickers_volume">Обʼєм</th><th data-i18n="tickers_funding">Фандинг</th></tr></thead>
+                    <tbody id="tickers-tbody"></tbody>
+                </table>
+            </section>
+            <section class="tile">
+                <div class="tile-head">
+                    <div class="tile-title" data-i18n="causal_title">🔗 Каузальний граф</div>
+                    <span id="causal-status" class="badge badge-soft" data-i18n="causal_loading">завантаження</span>
+                </div>
+                <div id="causal-edges" class="muted" style="font-size:13px;" data-i18n="causal_loading">Отримання /causal_graph...</div>
+            </section>
+        </div>
+
+        <!-- Interpretation -->
+        <section class="tile">
+            <div class="tile-head">
+                <div class="tile-title" data-i18n="interpretation_title">🧠 Інтерпретація поточного стану</div>
+                <span class="tile-sub" data-i18n="interpretation_update">(оновлюється з API)</span>
+            </div>
+            <div id="interpretation" class="interp" data-i18n="interpretation_loading">Завантаження...</div>
+        </section>
+    </main>
+</div>
+
+<footer class="footer">
+    <!-- Support links are opt-in: rendered only when GET /support returns
+         a configured sponsor_url. Hidden by default for self-hosted setups. -->
+    <p class="support-links" id="support-links" style="display:none;"></p>
+    <p class="footer-links">
+        <span data-i18n="footer_ws">WS</span> <span id="ws-status" class="badge">connecting</span> • <span data-i18n="footer_rest">REST fallback кожні 3с</span> • <span data-i18n="footer_api">API:</span>
+        <a href="/health">/health</a><a href="/vital_signs">/vital_signs</a><a href="/state">/state</a><a href="/narrative">/narrative</a><a href="/alerts?limit=5">/alerts</a><a href="/causal_graph">/causal_graph</a><a href="/symbols">/symbols</a><a href="/tickers">/tickers</a>
+    </p>
+</footer>
+
+<script>
+    // ===== i18n dictionary =====
+    const i18n = {
+        uk: {
+            title: "Digital Physiology Engine",
+            handle: "github.com/IhorMushak/digital-physiology-engine",
+            tag_selfhost: "self-hostable",
+            tag_nopaywall: "no paywall",
+            tag_notelemetry: "no telemetry",
+            about_title: "About",
+            about_text: "Ринок як живий організм: шість вітальних ознак, чотири стани здоровʼя, наратив і каузальний граф. Дані — публічні ендпоїнти Binance, без ключів і без телеметрії.",
+            summary_title: "Стан організму",
+            links_title: "Посилання",
+            pulse_title: "Пульс організму",
+            composite_label: "composite",
+            time_in_state: "с у стані",
+            chart_title: "📈 Composite — історія",
+            chart_polling: "опитування /vital_signs кожні 3с",
+            chart_live: "live",
+            chart_history: "історія",
+            range_live: "live",
+            vitals_title: "🫀 Вітальні знаки",
+            vitals_sub: "шість показників, вище = гірше",
+            vs_liquidity: "🔴 Ліквідність",
+            vs_volatility: "🟠 Волатильність",
+            vs_stress: "🟡 Стрес",
+            vs_leverage: "🟢 Леверидж",
+            vs_fear: "🔵 Страх",
+            vs_activity: "🟣 Активність",
+            vs_spread: "спред",
+            vs_depth: "глибина",
+            vs_realized: "реалізована",
+            vs_liq_velocity: "швидкість ліквідацій",
+            vs_fg: "F&G",
+            vs_vol: "обʼєм",
+            vs_funding: "фандинг",
+            vs_longs: "лонги",
+            narrative_title: "📝 Narrative — чому стан",
+            narrative_loading: "Завантаження narrative...",
+            narrative_fetching: "Отримання /narrative кожні 3с...",
+            narrative_drivers: "Ключові драйвери:",
+            narrative_no_drivers: "немає драйверів — організм стабільний",
+            narrative_recommendation: "Рекомендація:",
+            narrative_severity_loading: "завантаження",
+            alerts_title: "⚠️ Останні алерти",
+            alerts_time: "Час",
+            alerts_sev: "Рівень",
+            alerts_title_col: "Заголовок",
+            alerts_comp: "Композит",
+            alerts_no: "немає алертів",
+            alerts_unavailable: "алерти недоступні",
+            tickers_title: "💱 Мульти-символьний монітор",
+            tickers_symbols: "символи:",
+            tickers_symbol: "Символ",
+            tickers_price: "Ціна",
+            tickers_change: "24г%",
+            tickers_volume: "Обʼєм",
+            tickers_funding: "Фандинг",
+            tickers_live: "live",
+            tickers_offline: "tickers недоступні (офлайн)",
+            causal_title: "🔗 Каузальний граф",
+            causal_loading: "Отримання /causal_graph...",
+            causal_no_edges: "Немає значущих каузальних звʼязків (потрібно >10 точок історії).",
+            causal_empty: "порожньо",
+            causal_error: "помилка",
+            interpretation_title: "🧠 Інтерпретація поточного стану",
+            interpretation_update: "(оновлюється з API)",
+            interpretation_loading: "Завантаження...",
+            footer_ws: "WS",
+            footer_rest: "REST fallback кожні 3с",
+            footer_api: "API:",
+            support_label: "Підтримати проєкт",
+            support_crypto: "BTC/USDT:",
+            theme_dark: "🌙",
+            theme_light: "☀️",
+            state_HEALTHY: "ЗДОРОВИЙ",
+            state_TENSION: "НАПРУГА",
+            state_STRESS: "СТРЕС",
+            state_ACUTE_SHOCK: "ГОСТРИЙ ШОК",
+            severity_INFO: "ІНФО",
+            severity_WARNING: "УВАГА",
+            severity_CRITICAL: "КРИТИЧНО",
+            label_Healthy: "Здоровий",
+            label_Neutral: "Нейтрально",
+            label_Warning: "Попередження",
+            label_Critical: "Критично",
+            label_Low: "Низький",
+            label_Moderate: "Помірний",
+            label_High: "Високий",
+            label_Very_High: "Дуже високий",
+            label_Quiet: "Тихо",
+            label_Extreme_Fear: "Екстремальний страх",
+            label_Fear: "Страх",
+            label_Greed: "Жадібність",
+            label_Extreme_Greed: "Екстремальна жадібність",
+            label_Elevated: "Підвищений",
+            label_Tension: "Напруга",
+            label_Stress: "Стрес",
+            label_Acute_Shock: "Гострий шок",
+            label_Error: "Помилка",
+            label_Unknown: "Невідомо",
+            narrative_HEALTHY: "Організм функціонує нормально.",
+            narrative_TENSION: "Накопичується напруга: 1-2 vital signs >60. Ринок не падає, але чутливий до тригера.",
+            narrative_STRESS: "Системний стрес: каскад ліквідацій, спред розширюється. Уникати нових агресивних позицій.",
+            narrative_ACUTE_SHOCK: "Гостра фаза: ліквідність випарувалась, funding dislocation. Негайно знижувати експозицію."
+        },
+        en: {
+            title: "Digital Physiology Engine",
+            handle: "github.com/IhorMushak/digital-physiology-engine",
+            tag_selfhost: "self-hostable",
+            tag_nopaywall: "no paywall",
+            tag_notelemetry: "no telemetry",
+            about_title: "About",
+            about_text: "The market as a living organism: six vital signs, four states of health, a narrative and a causal graph. Data comes from public Binance endpoints — no keys, no telemetry.",
+            summary_title: "Organism state",
+            links_title: "Links",
+            pulse_title: "Organism pulse",
+            composite_label: "composite",
+            time_in_state: "s in state",
+            chart_title: "📈 Composite — history",
+            chart_polling: "polling /vital_signs every 3s",
+            chart_live: "live",
+            chart_history: "history",
+            range_live: "live",
+            vitals_title: "🫀 Vital signs",
+            vitals_sub: "six indicators, higher = worse",
+            vs_liquidity: "🔴 Liquidity",
+            vs_volatility: "🟠 Volatility",
+            vs_stress: "🟡 Stress",
+            vs_leverage: "🟢 Leverage",
+            vs_fear: "🔵 Fear",
+            vs_activity: "🟣 Activity",
+            vs_spread: "spread",
+            vs_depth: "depth",
+            vs_realized: "realized",
+            vs_liq_velocity: "liq velocity",
+            vs_fg: "F&G",
+            vs_vol: "vol",
+            vs_funding: "funding",
+            vs_longs: "longs",
+            narrative_title: "📝 Narrative — why this state",
+            narrative_loading: "Loading narrative...",
+            narrative_fetching: "Fetching /narrative every 3s...",
+            narrative_drivers: "Key drivers:",
+            narrative_no_drivers: "no drivers — organism stable",
+            narrative_recommendation: "Recommendation:",
+            narrative_severity_loading: "loading",
+            alerts_title: "⚠️ Recent alerts",
+            alerts_time: "Time",
+            alerts_sev: "Sev",
+            alerts_title_col: "Title",
+            alerts_comp: "Comp",
+            alerts_no: "no alerts yet",
+            alerts_unavailable: "alerts unavailable",
+            tickers_title: "💱 Multi-symbol monitor",
+            tickers_symbols: "symbols:",
+            tickers_symbol: "Symbol",
+            tickers_price: "Price",
+            tickers_change: "24h%",
+            tickers_volume: "Volume",
+            tickers_funding: "Funding",
+            tickers_live: "live",
+            tickers_offline: "tickers unavailable (offline)",
+            causal_title: "🔗 Causal graph",
+            causal_loading: "Fetching /causal_graph...",
+            causal_no_edges: "No significant causal edges yet (need >10 history points).",
+            causal_empty: "empty",
+            causal_error: "error",
+            interpretation_title: "🧠 Current state interpretation",
+            interpretation_update: "(auto-updated from API)",
+            interpretation_loading: "Loading...",
+            footer_ws: "WS",
+            footer_rest: "REST fallback every 3s",
+            footer_api: "API:",
+            support_label: "Support the project",
+            support_crypto: "BTC/USDT:",
+            theme_dark: "🌙",
+            theme_light: "☀️",
+            state_HEALTHY: "HEALTHY",
+            state_TENSION: "TENSION",
+            state_STRESS: "STRESS",
+            state_ACUTE_SHOCK: "ACUTE_SHOCK",
+            severity_INFO: "INFO",
+            severity_WARNING: "WARNING",
+            severity_CRITICAL: "CRITICAL",
+            label_Healthy: "Healthy",
+            label_Neutral: "Neutral",
+            label_Warning: "Warning",
+            label_Critical: "Critical",
+            label_Low: "Low",
+            label_Moderate: "Moderate",
+            label_High: "High",
+            label_Very_High: "Very High",
+            label_Quiet: "Quiet",
+            label_Extreme_Fear: "Extreme Fear",
+            label_Fear: "Fear",
+            label_Greed: "Greed",
+            label_Extreme_Greed: "Extreme Greed",
+            label_Elevated: "Elevated",
+            label_Tension: "Tension",
+            label_Stress: "Stress",
+            label_Acute_Shock: "Acute Shock",
+            label_Error: "Error",
+            label_Unknown: "Unknown",
+            narrative_HEALTHY: "The organism functions normally.",
+            narrative_TENSION: "Tension is building: 1-2 vital signs >60. The market is not falling, but it is sensitive to a trigger.",
+            narrative_STRESS: "Systemic stress: liquidation cascade, the spread is widening. Avoid new aggressive positions.",
+            narrative_ACUTE_SHOCK: "Acute phase: liquidity evaporated, funding dislocation. Reduce the exposure immediately."
+        }
+    };
+    let currentLang = localStorage.getItem('lang') || 'uk';
+    if(!['uk','en'].includes(currentLang)) currentLang = 'uk';
+    let currentTheme = localStorage.getItem('theme') || 'light';
+    if(!['light','dark'].includes(currentTheme)) currentTheme = 'light';
+
+    function t(key){
+        const dict = i18n[currentLang] || i18n.uk;
+        if(dict[key] !== undefined) return dict[key];
+        const fallback = i18n.uk[key];
+        return fallback !== undefined ? fallback : key;
+    }
+    function translateLabel(label){
+        if(!label) return '-';
+        const key = 'label_' + label.replace(/\s+/g,'_').replace(/-/g,'_');
+        const tr = t(key);
+        return tr !== key ? tr : label;
+    }
+    function translateState(state){
+        if(!state) return '-';
+        const key = 'state_' + state;
+        const tr = t(key);
+        return tr !== key ? tr : state;
+    }
+    function translateSeverity(sev){
+        const key = 'severity_' + sev;
+        const tr = t(key);
+        return tr !== key ? tr : sev;
+    }
+    function applyI18n(){
+        document.documentElement.lang = currentLang;
+        document.documentElement.setAttribute('data-theme', currentTheme);
+        document.querySelectorAll('[data-i18n]').forEach(el=>{
+            const k = el.getAttribute('data-i18n');
+            const value = t(k);
+            if(el.children.length === 0){
+                el.textContent = value;
+                return;
+            }
+            // Keep the dynamic children (badges, counters) and replace only the
+            // leading text node - never touch their content.
+            const textNode = Array.from(el.childNodes).find(n => n.nodeType === Node.TEXT_NODE);
+            if(textNode) textNode.nodeValue = value;
+            else el.insertBefore(document.createTextNode(value + ' '), el.firstChild);
+        });
+        const sel = document.getElementById('lang');
+        if(sel) sel.value = currentLang;
+        const themeBtn = document.getElementById('theme-toggle');
+        if(themeBtn) themeBtn.textContent = currentTheme === 'dark' ? t('theme_light') : t('theme_dark');
+        if(window._lastState) updateState(window._lastState, true);
+        if(window._lastVital) updateUI(window._lastVital, true);
+        const causalEl = document.getElementById('causal-edges');
+        if(causalEl && causalEl.dataset.empty){
+            causalEl.textContent = t('causal_no_edges');
+        }
+    }
+
+    // ===== Theme =====
+    function setTheme(theme){
+        currentTheme = theme === 'dark' ? 'dark' : 'light';
+        localStorage.setItem('theme', currentTheme);
+        document.documentElement.setAttribute('data-theme', currentTheme);
+        const btn = document.getElementById('theme-toggle');
+        if(btn) btn.textContent = currentTheme === 'dark' ? t('theme_light') : t('theme_dark');
+        [chart, radar].forEach(c => { if(c) c.update(); });
+    }
+
+    // ===== Charts =====
+    const chartColors = () => ({
+        line: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#467ceb',
+        text: getComputedStyle(document.documentElement).getPropertyValue('--text-dim').trim() || '#6a7280',
+        grid: getComputedStyle(document.documentElement).getPropertyValue('--border').trim() || '#e5e9f0'
+    });
+    const chart = new Chart(document.getElementById('state-chart').getContext('2d'), {
+        type: 'line',
+        data: { labels: [], datasets: [{ label: 'Composite', data: [], borderColor: chartColors().line, backgroundColor: 'rgba(70,124,235,.12)', tension: .3, fill: true, pointRadius: 0, borderWidth: 2 }] },
+        options: {
+            responsive: true, maintainAspectRatio: false, animation: false,
+            scales: {
+                y: { min: 0, max: 100, ticks: { color: chartColors().text, font: { size: 11 } }, grid: { color: chartColors().grid } },
+                x: { ticks: { color: chartColors().text, font: { size: 10 }, maxTicksLimit: 8 }, grid: { display: false } }
             },
-            en: {
-                title: "🧬 Digital Physiology Engine",
-                subtitle: "Binance as a living organism — 6 vital signs in real time.",
-                organism_ascii: "◉──◉──◉  organism pulse  ◉──◉──◉  •  heartbeat 3s",
-                health_label: "Organism state:",
-                lang_label: "Language:",
-                vs_liquidity: "🔴 Liquidity",
-                vs_volatility: "🟠 Volatility",
-                vs_stress: "🟡 Stress",
-                vs_leverage: "🟢 Leverage",
-                vs_fear: "🔵 Fear",
-                vs_activity: "🟣 Activity",
-                vs_spread: "spread",
-                vs_depth: "depth",
-                vs_realized: "realized",
-                vs_liq_velocity: "liq velocity",
-                vs_placeholder: "placeholder",
-                vs_fg: "F&G",
-                vs_vol: "vol",
-                state_block_title: "State:",
-                composite_label: "composite",
-                time_in_state: "s in state",
-                chart_title: "📈 Real-time Composite (last 50 points)",
-                chart_polling: "polling /vital_signs every 3s",
-                chart_live: "live",
-                chart_history: "history",
-                narrative_title: "📝 Narrative — why state",
-                narrative_loading: "Loading narrative...",
-                narrative_fetching: "Fetching /narrative every 3s...",
-                narrative_drivers: "Key drivers:",
-                narrative_no_drivers: "no drivers — organism stable",
-                narrative_recommendation: "Recommendation:",
-                narrative_severity_loading: "loading",
-                alerts_title: "⚠️ Recent Alerts (last 5)",
-                alerts_time: "Time",
-                alerts_sev: "Sev",
-                alerts_title_col: "Title",
-                alerts_comp: "Comp",
-                alerts_loading: "loading /alerts...",
-                alerts_no: "no alerts yet",
-                alerts_unavailable: "alerts unavailable",
-                tickers_title: "💱 Multi-symbol Monitor (BTC/ETH/SOL + funding)",
-                tickers_symbols: "symbols:",
-                tickers_symbol: "Symbol",
-                tickers_price: "Price",
-                tickers_change: "24h%",
-                tickers_volume: "Volume",
-                tickers_funding: "Funding",
-                tickers_note: "Note",
-                tickers_loading: "loading /tickers...",
-                tickers_live: "live",
-                tickers_offline: "tickers unavailable (offline)",
-                causal_title: "🔗 Causal Graph",
-                causal_loading: "Fetching /causal_graph...",
-                causal_no_edges: "No significant causal edges yet (need >10 history points).",
-                causal_empty: "empty",
-                causal_error: "error",
-                interpretation_title: "🧠 Current State Interpretation",
-                interpretation_update: "(auto-updated from API)",
-                interpretation_loading: "Loading...",
-                footer_ws: "WS",
-                footer_rest: "REST fallback every 3s",
-                footer_api: "API:",
-                support_label: "Support the project",
-                support_crypto: "BTC/USDT:",
-                state_HEALTHY: "HEALTHY",
-                state_TENSION: "TENSION",
-                state_STRESS: "STRESS",
-                state_ACUTE_SHOCK: "ACUTE_SHOCK",
-                severity_INFO: "INFO",
-                severity_WARNING: "WARNING",
-                severity_CRITICAL: "CRITICAL",
-                label_Healthy: "Healthy",
-                label_Neutral: "Neutral",
-                label_Warning: "Warning",
-                label_Critical: "Critical",
-                label_Low: "Low",
-                label_Moderate: "Moderate",
-                label_High: "High",
-                label_Very_High: "Very High",
-                label_Quiet: "Quiet",
-                label_Extreme_Fear: "Extreme Fear",
-                label_Fear: "Fear",
-                label_Greed: "Greed",
-                label_Extreme_Greed: "Extreme Greed",
-                label_Elevated: "Elevated",
-                label_Tension: "Tension",
-                label_Stress: "Stress",
-                label_Acute_Shock: "Acute Shock",
-                label_Error: "Error",
-                label_Unknown: "Unknown",
-                narrative_HEALTHY: "Organism balanced. Liquidity sufficient, correlations low. Normal operation.",
-                narrative_TENSION: "Tension building: 1-2 vital signs >60. Market not falling but sensitive to trigger. Reduce leverage.",
-                narrative_STRESS: "Systemic stress: liquidation cascade, BTC/ETH/SOL correlation ↑, spread widening. Avoid new aggressive positions.",
-                narrative_ACUTE_SHOCK: "Acute phase: liquidity evaporated, funding dislocation. Immediately reduce exposure, don't catch falling knives."
-            }
+            plugins: { legend: { display: false } }
+        }
+    });
+    const VITAL_KEYS = ['liquidity', 'volatility', 'stress', 'leverage', 'fear', 'activity'];
+    const radar = new Chart(document.getElementById('vitals-radar').getContext('2d'), {
+        type: 'radar',
+        data: {
+            labels: ['liq', 'vol', 'stress', 'lev', 'fear', 'act'],
+            datasets: [{
+                label: 'vitals',
+                data: [0, 0, 0, 0, 0, 0],
+                borderColor: chartColors().line,
+                backgroundColor: 'rgba(70,124,235,.16)',
+                pointBackgroundColor: chartColors().line,
+                borderWidth: 2,
+                pointRadius: 2.5
+            }]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false, animation: false,
+            scales: {
+                r: {
+                    min: 0, max: 100,
+                    ticks: { display: false, stepSize: 25 },
+                    grid: { color: chartColors().grid },
+                    angleLines: { color: chartColors().grid },
+                    pointLabels: { color: chartColors().text, font: { size: 10, weight: '600' } }
+                }
+            },
+            plugins: { legend: { display: false } }
+        }
+    });
+
+    // ===== Helpers =====
+    function scoreColor(score){
+        if(score >= 80) return 'var(--danger)';
+        if(score >= 60) return 'var(--warn)';
+        if(score >= 40) return 'var(--info)';
+        return 'var(--ok)';
+    }
+    function stateMeta(st){
+        if(st === 'HEALTHY') return { chip: 'state-healthy', badge: 'badge badge-ok', color: 'var(--ok)' };
+        if(st === 'TENSION') return { chip: 'state-tension', badge: 'badge badge-warn', color: 'var(--warn)' };
+        if(st === 'STRESS') return { chip: 'state-stress', badge: 'badge badge-info', color: 'var(--info)' };
+        return { chip: 'state-shock', badge: 'badge badge-danger', color: 'var(--danger)' };
+    }
+    function setBar(id, score){
+        const el = document.getElementById(id);
+        if(!el) return;
+        el.style.width = score + '%';
+        el.style.background = scoreColor(score);
+    }
+    function updateTrend(id, score){
+        const el = document.getElementById(id);
+        if(!el) return;
+        const prev = prevScores[id];
+        if(prev === undefined){ el.textContent = '→'; el.className = 'trend flat'; }
+        else if(score > prev + 1){ el.textContent = '↗'; el.className = 'trend up'; el.title = 'up ' + (score - prev).toFixed(0); }
+        else if(score < prev - 1){ el.textContent = '↘'; el.className = 'trend down'; el.title = 'down ' + (prev - score).toFixed(0); }
+        else { el.textContent = '→'; el.className = 'trend flat'; }
+        prevScores[id] = score;
+    }
+    function beat(){
+        const dot = document.getElementById('live-dot');
+        if(!dot) return;
+        dot.classList.remove('beat');
+        void dot.offsetWidth;
+        dot.classList.add('beat');
+    }
+
+    let prevScores = {};
+
+    // ===== Sidebar mini vitals =====
+    function renderMiniVitals(v){
+        const list = document.getElementById('mini-vitals');
+        if(!list || !v) return;
+        list.textContent = '';
+        VITAL_KEYS.forEach(key => {
+            const vital = v[key];
+            if(!vital) return;
+            const li = document.createElement('li');
+            const name = document.createElement('span');
+            name.className = 'mini-name';
+            name.textContent = t('vs_' + key).replace(/^\S+\s/, '');
+            const score = document.createElement('span');
+            score.className = 'mini-score';
+            score.textContent = Math.round(vital.score);
+            const track = document.createElement('span');
+            track.className = 'mini-track';
+            const fill = document.createElement('span');
+            fill.className = 'mini-fill';
+            fill.style.width = Math.max(0, Math.min(100, vital.score)) + '%';
+            fill.style.background = scoreColor(vital.score);
+            track.appendChild(fill);
+            li.appendChild(name);
+            li.appendChild(score);
+            li.appendChild(track);
+            list.appendChild(li);
+        });
+    }
+
+    // ===== Vital signs =====
+    function updateUI(v, isRerender){
+        if(!v) return;
+        window._lastVital = v;
+        // The WebSocket stream carries only name/score/label - `components`
+        // arrives with the REST snapshot, so it must be treated as optional.
+        const comp = (key) => (v[key] && v[key].components) || {};
+
+        setBar('liquidity-bar', v.liquidity.score);
+        updateTrend('liquidity-trend', v.liquidity.score);
+        document.getElementById('liquidity-label').textContent = translateLabel(v.liquidity.label);
+        document.getElementById('liquidity-spread').textContent = (comp('liquidity').spread_pct ?? '-') + '%';
+        document.getElementById('liquidity-depth').textContent = (comp('liquidity').depth_score ?? '-');
+
+        setBar('volatility-bar', v.volatility.score);
+        updateTrend('volatility-trend', v.volatility.score);
+        document.getElementById('volatility-label').textContent = translateLabel(v.volatility.label);
+        document.getElementById('volatility-real').textContent = (comp('volatility').realized_vol_pct ?? '-');
+
+        setBar('stress-bar', v.stress.score);
+        updateTrend('stress-trend', v.stress.score);
+        document.getElementById('stress-label').textContent = translateLabel(v.stress.label);
+        document.getElementById('stress-liq').textContent = (comp('stress').liquidation_velocity ?? '-');
+
+        setBar('leverage-bar', v.leverage.score);
+        updateTrend('leverage-trend', v.leverage.score);
+        document.getElementById('leverage-label').textContent = translateLabel(v.leverage.label);
+        // Leverage raw market values live in `metadata` (funding_rate, longs_proportion);
+        // the WS stream omits them, so fall back to '-' until the next REST poll.
+        const levMeta = (v.leverage && v.leverage.metadata) || {};
+        document.getElementById('leverage-funding').textContent = levMeta.funding_rate != null ? (levMeta.funding_rate * 100).toFixed(4) + '%' : '-';
+        document.getElementById('leverage-longs').textContent = levMeta.longs_proportion != null ? Math.round(levMeta.longs_proportion * 100) + '%' : '-';
+
+        setBar('fear-bar', v.fear.score);
+        updateTrend('fear-trend', v.fear.score);
+        document.getElementById('fear-label').textContent = translateLabel(v.fear.label);
+        document.getElementById('fear-value').textContent = (comp('fear').fear_greed_value ?? v.fear.score);
+
+        setBar('activity-bar', v.activity.score);
+        updateTrend('activity-trend', v.activity.score);
+        document.getElementById('activity-label').textContent = translateLabel(v.activity.label);
+        document.getElementById('activity-vol').textContent = (comp('activity').quote_volume ?? '-');
+
+        document.getElementById('last-update').textContent = new Date(v.timestamp).toLocaleTimeString();
+        renderMiniVitals(v);
+        radar.data.datasets[0].data = VITAL_KEYS.map(k => (v[k] ? v[k].score : 0));
+        radar.update('none');
+    }
+
+    // ===== State =====
+    function updateState(s, isRerender){
+        if(!s) return;
+        window._lastState = s;
+        const st = s.state;
+        const trState = translateState(st);
+        const meta = stateMeta(st);
+
+        document.getElementById('composite-score').textContent = Math.round(s.composite_score);
+        const chip = document.getElementById('state-alert');
+        chip.textContent = trState;
+        chip.className = 'state-chip ' + meta.chip;
+        const badge = document.getElementById('health-status');
+        badge.textContent = trState;
+        badge.className = meta.badge;
+
+        const narratives = {
+            HEALTHY: t('narrative_HEALTHY'),
+            TENSION: t('narrative_TENSION'),
+            STRESS: t('narrative_STRESS'),
+            ACUTE_SHOCK: t('narrative_ACUTE_SHOCK')
         };
-        let currentLang = localStorage.getItem('lang') || 'uk';
-        if(!['uk','en'].includes(currentLang)) currentLang = 'uk';
-        function t(key){
-            const dict = i18n[currentLang] || i18n.uk;
-            if(dict[key] !== undefined) return dict[key];
-            const fallback = i18n.uk[key];
-            return fallback !== undefined ? fallback : key;
-        }
-        function translateLabel(label){
-            if(!label) return '-';
-            const key = 'label_' + label.replace(/\s+/g,'_').replace(/-/g,'_');
-            const tr = t(key);
-            return tr !== key ? tr : label;
-        }
-        function translateState(state){
-            if(!state) return '-';
-            const key = 'state_' + state;
-            const tr = t(key);
-            return tr !== key ? tr : state;
-        }
-        function translateSeverity(sev){
-            const key = 'severity_' + sev;
-            const tr = t(key);
-            return tr !== key ? tr : sev;
-        }
-        function applyI18n(){
-            document.documentElement.lang = currentLang;
-            document.querySelectorAll('[data-i18n]').forEach(el=>{
-                const k = el.getAttribute('data-i18n');
-                // preserve badges inside? Only text nodes without children with ids? Simple overwrite
-                // But for elements that contain child tags (like title with emoji) we use innerText replacement only if no child span with id
-                // We check if element has specific ids inside - avoid overwriting inner HTML that contains dynamic spans
-                // For simplicity, if element has children with ids, skip? Instead use textContent
-                // We'll just set textContent if element doesn't contain an element with id
-                if(el.children.length===0) el.textContent = t(k);
-                else {
-                    // for header title containing emoji, t already includes emoji
-                    // check if we should replace only text node: just set textContent but keep badge? Actually header title has no nested id
-                    // For compound headers like narrative_title which includes badge span, we handle separately
-                    // So we only replace if element is simple
-                    const hasDynamicChild = el.querySelector('[id]');
-                    if(!hasDynamicChild) el.textContent = t(k);
-                    else {
-                        // For headers that contain badge, we replace first text node manually
-                        // Find text before badge: we set custom handling
-                        // E.g., <span data-i18n="narrative_title">📝 Narrative — чому стан <span id="narrative-state-badge">—</span></span>
-                        // This element has child badge, so we don't overwrite badge; we keep badge text
-                        // We'll replace only the text node part
-                        const badge = el.querySelector('[id]');
-                        const badgeText = badge ? badge.outerHTML : '';
-                        const base = t(k);
-                        // base already includes translation without badge; we reconstruct
-                        el.innerHTML = base + ' ' + badgeText;
-                    }
-                }
-            });
-            // Update select
-            const sel = document.getElementById('lang');
-            if(sel) sel.value = currentLang;
-            // Re-render dynamic state if cached
-            if(window._lastState) updateState(window._lastState, true);
-            if(window._lastVital) updateUI(window._lastVital, true);
-            // Also update narrative severity translation if headline exists
-            // Re-apply causal empty message if visible
-            const causalEl = document.getElementById('causal-edges');
-            if(causalEl && causalEl.dataset.empty){
-                causalEl.textContent = t('causal_no_edges');
-            }
-        }
+        document.getElementById('state-narrative').textContent = narratives[st] || '';
+        document.getElementById('health-detail').textContent = `composite ${Math.round(s.composite_score)}/100 — ${Math.round(s.time_in_state)}s ${t('time_in_state')}`;
 
-        const ctx = document.getElementById('state-chart').getContext('2d');
-        const chart = new Chart(ctx, {
-            type: 'line',
-            data: { labels: [], datasets: [{ label: 'Composite', data: [], borderColor: 'rgba(13,110,253,1)', backgroundColor: 'rgba(13,110,253,0.15)', tension: 0.3, fill: true, pointRadius: 2 }] },
-            options: { responsive:true, animation:false, scales:{ y:{min:0,max:100}, x:{display:false} }, plugins:{legend:{display:false}} }
+        // Composite ring
+        const ring = document.getElementById('ring-value');
+        const circumference = 2 * Math.PI * 52;
+        const ratio = Math.max(0, Math.min(100, s.composite_score)) / 100;
+        ring.style.strokeDasharray = circumference;
+        ring.style.strokeDashoffset = circumference * (1 - ratio);
+        ring.style.stroke = meta.color;
+
+        if(!isRerender){
+            const interp = document.getElementById('interpretation');
+            if(interp && !interp.dataset.fromNarrative) renderInterpretation(trState, s.composite_score, narratives[st] || '');
+        }
+    }
+    function renderInterpretation(state, composite, text){
+        const interp = document.getElementById('interpretation');
+        if(!interp) return;
+        interp.textContent = '';
+        const strong = document.createElement('strong');
+        strong.textContent = state;
+        interp.appendChild(strong);
+        interp.appendChild(document.createTextNode(` ${t('composite_label')} ${Math.round(composite)}/100. `));
+        const em = document.createElement('em');
+        em.textContent = text;
+        interp.appendChild(em);
+    }
+
+    // ===== Chart =====
+    let chartMode = 'live';
+    function pushChart(score){
+        if(chartMode !== 'live') return;
+        chart.data.labels.push(new Date().toLocaleTimeString());
+        chart.data.datasets[0].data.push(score);
+        if(chart.data.labels.length > 50){ chart.data.labels.shift(); chart.data.datasets[0].data.shift(); }
+        chart.update('none');
+    }
+    async function loadHistoryRange(hours){
+        const status = document.getElementById('chart-status');
+        try{
+            const r = await fetch(`/vital_signs/history?hours=${hours}`);
+            if(!r.ok) throw new Error(r.status);
+            const j = await r.json();
+            let pts = (j.points || []).slice().sort((a, b) => a.timestamp - b.timestamp);
+            const maxPoints = 400;
+            if(pts.length > maxPoints){
+                const step = Math.ceil(pts.length / maxPoints);
+                pts = pts.filter((_, i) => i % step === 0);
+            }
+            chart.data.labels = pts.map(p => new Date(p.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+            chart.data.datasets[0].data = pts.map(p => p.composite_score ?? 0);
+            chart.update('none');
+            status.textContent = t('chart_history') + ' ' + hours + 'h · ' + pts.length + ' pts';
+            status.className = 'badge badge-soft';
+        }catch(e){
+            console.warn('history load failed', e);
+            status.textContent = t('chart_history') + ' — error';
+            status.className = 'badge badge-danger';
+        }
+    }
+    function setChartMode(mode){
+        chartMode = mode;
+        document.querySelectorAll('#chart-range .range-btn').forEach(b => {
+            b.classList.toggle('active', b.dataset.hours === String(mode));
         });
-
-        let prevScores = {};
-        function setBar(id, score){
-            const el = document.getElementById(id);
-            if(!el) return;
-            el.style.width = score + '%';
-            el.textContent = score;
-            el.className='progress-bar';
-            if(score>=80) el.classList.add('bg-danger');
-            else if(score>=60) el.classList.add('bg-warning');
-            else if(score>=40) el.classList.add('bg-info');
-            else el.classList.add('bg-success');
+        if(mode === 'live'){
+            chart.data.labels = [];
+            chart.data.datasets[0].data = [];
+            chart.update('none');
+        }else{
+            loadHistoryRange(mode);
         }
-        function updateTrend(id, score){
-            const el = document.getElementById(id);
-            if(!el) return;
-            const prev = prevScores[id];
-            if(prev===undefined){ el.textContent='→'; el.className='trend flat'; }
-            else if(score>prev+1){ el.textContent='↗'; el.className='trend up'; el.title='up '+ (score-prev).toFixed(0); }
-            else if(score<prev-1){ el.textContent='↘'; el.className='trend down'; el.title='down '+ (prev-score).toFixed(0); }
-            else { el.textContent='→'; el.className='trend flat'; }
-            prevScores[id]=score;
-        }
+    }
 
-        function updateUI(v, isRerender){
-            if(!v) return;
-            window._lastVital = v;
-            setBar('liquidity-bar', v.liquidity.score);
-            updateTrend('liquidity-trend', v.liquidity.score);
-            document.getElementById('liquidity-label').textContent = translateLabel(v.liquidity.label);
-            document.getElementById('liquidity-spread').textContent = (v.liquidity.components.spread_pct ?? '-') + '%';
-            document.getElementById('liquidity-depth').textContent = (v.liquidity.components.depth_score ?? '-');
+    // ===== Narrative =====
+    async function fetchNarrative(){
+        try{
+            const r = await fetch('/narrative'); if(!r.ok) throw new Error(r.status);
+            const n = await r.json();
+            document.getElementById('narrative-headline').textContent = n.headline || '—';
+            document.getElementById('narrative-summary').textContent = n.summary || '';
 
-            setBar('volatility-bar', v.volatility.score);
-            updateTrend('volatility-trend', v.volatility.score);
-            document.getElementById('volatility-label').textContent = translateLabel(v.volatility.label);
-            document.getElementById('volatility-real').textContent = (v.volatility.components.realized_vol_pct ?? '-');
+            const headline = (n.headline || '').toLowerCase();
+            let sev = 'INFO';
+            if(headline.includes('shock') || headline.includes('critical') || headline.includes('acute')) sev = 'CRITICAL';
+            else if(headline.includes('stress') || headline.includes('tension')) sev = 'WARNING';
+            const sevEl = document.getElementById('narrative-severity');
+            sevEl.textContent = translateSeverity(sev);
+            sevEl.className = 'badge ' + (sev === 'CRITICAL' ? 'badge-danger' : sev === 'WARNING' ? 'badge-warn' : 'badge-ok');
 
-            setBar('stress-bar', v.stress.score);
-            updateTrend('stress-trend', v.stress.score);
-            document.getElementById('stress-label').textContent = translateLabel(v.stress.label);
-            document.getElementById('stress-liq').textContent = (v.stress.components.liquidation_velocity ?? '-');
+            const stateWord = (n.headline || '').match(/(HEALTHY|TENSION|STRESS|ACUTE_SHOCK)/);
+            const stateBadge = document.getElementById('narrative-state-badge');
+            if(stateWord) stateBadge.textContent = translateState(stateWord[0]);
+            else if(/healthy/i.test(n.headline || '')) stateBadge.textContent = translateState('HEALTHY');
+            else if(/tension/i.test(n.headline || '')) stateBadge.textContent = translateState('TENSION');
+            else if(/stress/i.test(n.headline || '')) stateBadge.textContent = translateState('STRESS');
+            else stateBadge.textContent = '—';
 
-            setBar('leverage-bar', v.leverage.score);
-            updateTrend('leverage-trend', v.leverage.score);
-            document.getElementById('leverage-label').textContent = translateLabel(v.leverage.label);
-
-            setBar('fear-bar', v.fear.score);
-            updateTrend('fear-trend', v.fear.score);
-            document.getElementById('fear-label').textContent = translateLabel(v.fear.label);
-            document.getElementById('fear-value').textContent = (v.fear.components.fear_greed_value ?? v.fear.score);
-
-            setBar('activity-bar', v.activity.score);
-            updateTrend('activity-trend', v.activity.score);
-            document.getElementById('activity-label').textContent = translateLabel(v.activity.label);
-            document.getElementById('activity-vol').textContent = (v.activity.components.quote_volume ?? '-');
-
-            document.getElementById('last-update').textContent = new Date(v.timestamp).toLocaleTimeString();
-        }
-
-        function updateState(s, isRerender){
-            if(!s) return;
-            window._lastState = s;
-            const st = s.state;
-            const trState = translateState(st);
-            document.getElementById('state-display').textContent = trState;
-            document.getElementById('composite-score').textContent = Math.round(s.composite_score);
-            const badge = document.getElementById('health-status');
-            badge.textContent = trState;
-            badge.className='badge';
-            const alert = document.getElementById('state-alert');
-            alert.className='alert';
-            if(st==='HEALTHY'){badge.classList.add('bg-success'); alert.classList.add('alert-success');}
-            else if(st==='TENSION'){badge.classList.add('bg-warning','text-dark'); alert.classList.add('alert-warning');}
-            else if(st==='STRESS'){badge.classList.add('bg-info'); alert.classList.add('alert-info');}
-            else {badge.classList.add('bg-danger'); alert.classList.add('alert-danger');}
-
-            const narratives = {
-                HEALTHY: t('narrative_HEALTHY'),
-                TENSION: t('narrative_TENSION'),
-                STRESS: t('narrative_STRESS'),
-                ACUTE_SHOCK: t('narrative_ACUTE_SHOCK')
-            };
-            document.getElementById('state-narrative').textContent = narratives[st] || '';
-            document.getElementById('health-detail').textContent = `— composite ${Math.round(s.composite_score)} — ${s.time_in_state}s ${t('time_in_state')}`;
-            if(!isRerender){
-                const interp = `<b>${trState}</b> ${t('composite_label')} <b>${Math.round(s.composite_score)}</b>/100.<br><i>${narratives[st]}</i><br><small class="text-muted">${t('time_in_state')} ${s.time_in_state}s. Hysteresis ${st==='HEALTHY'?'40':'60'} не дає фліпання.</small>`;
-                // Keep interpretation if not overwritten by fetchNarrative
-                const interpEl = document.getElementById('interpretation');
-                if(interpEl && !interpEl.dataset.fromNarrative) interpEl.innerHTML = interp;
-            }
-        }
-
-        function pushChart(score){
-            const tstamp = new Date().toLocaleTimeString();
-            chart.data.labels.push(tstamp);
-            chart.data.datasets[0].data.push(score);
-            if(chart.data.labels.length>50){chart.data.labels.shift(); chart.data.datasets[0].data.shift();}
-            chart.update();
-        }
-
-        async function fetchNarrative(){
-            try{
-                const r = await fetch('/narrative'); if(!r.ok) throw new Error(r.status);
-                const n = await r.json();
-                document.getElementById('narrative-headline').textContent = n.headline || '—';
-                document.getElementById('narrative-summary').textContent = n.summary || '';
-                const sevEl = document.getElementById('narrative-severity');
-                const headline = (n.headline||'').toLowerCase();
-                let sev='INFO', color='bg-info';
-                if(headline.includes('shock')||headline.includes('critical')||headline.includes('acute')){sev='CRITICAL'; color='bg-danger';}
-                else if(headline.includes('stress')){sev='WARNING'; color='bg-warning text-dark';}
-                else if(headline.includes('tension')){sev='WARNING'; color='bg-warning text-dark';}
-                else {sev='INFO'; color='bg-success';}
-                sevEl.textContent = translateSeverity(sev);
-                sevEl.className='badge '+color;
-                try{
-                    const stateWord = n.headline.match(/(HEALTHY|TENSION|STRESS|ACUTE_SHOCK)/);
-                    if(stateWord) document.getElementById('narrative-state-badge').textContent = translateState(stateWord[0]);
-                    else if(n.headline.includes('Healthy')) document.getElementById('narrative-state-badge').textContent=translateState('HEALTHY');
-                    else if(n.headline.includes('Tension')) document.getElementById('narrative-state-badge').textContent=translateState('TENSION');
-                    else if(n.headline.includes('Stress')) document.getElementById('narrative-state-badge').textContent=translateState('STRESS');
-                    else document.getElementById('narrative-state-badge').textContent='—';
-                }catch(e){}
-                const dl = document.getElementById('narrative-drivers');
-                dl.innerHTML = '';
-                (n.key_drivers||[]).slice(0,6).forEach(d=>{
-                    const li=document.createElement('li'); li.textContent=d; dl.appendChild(li);
+            const dl = document.getElementById('narrative-drivers');
+            dl.textContent = '';
+            const drivers = (n.key_drivers || []).slice(0, 6);
+            if(!drivers.length){
+                const li = document.createElement('li');
+                li.textContent = t('narrative_no_drivers');
+                dl.appendChild(li);
+            }else{
+                drivers.forEach(d => {
+                    const li = document.createElement('li');
+                    li.textContent = d;
+                    dl.appendChild(li);
                 });
-                if((n.key_drivers||[]).length===0){ dl.innerHTML='<li class="text-muted">'+t('narrative_no_drivers')+'</li>'; }
-                const rec = document.getElementById('narrative-recommendation');
-                rec.textContent = n.recommendation || '—';
-                const recWrap = document.getElementById('narrative-recommendation-wrap');
-                recWrap.style.borderLeftColor = sev==='CRITICAL'?'#dc3545': sev==='WARNING'?'#ffc107':'#0d6efd';
-                const segDiv = document.getElementById('narrative-segments');
-                segDiv.innerHTML='';
-                (n.segments||[]).slice(0,3).forEach(s=>{
-                    const sevColor = s.severity==='CRITICAL'?'danger': s.severity==='WARNING'?'warning':'info';
-                    const div=document.createElement('div');
-                    div.className='border-start border-3 ps-2 mb-1 border-'+sevColor;
-                    div.innerHTML='<strong class="small">'+s.title+'</strong> <span class="badge bg-'+sevColor+'">'+translateSeverity(s.severity)+'</span><br><span class="small text-muted">'+s.body+'</span>';
-                    segDiv.appendChild(div);
-                });
-                const interpEl = document.getElementById('interpretation');
-                interpEl.dataset.fromNarrative = '1';
-                interpEl.innerHTML = '<b>'+ (n.headline||'') +'</b><br>'+ (n.summary||'') + '<br><small class="text-muted">'+ (n.recommendation||'')+'</small>';
-            }catch(e){
-                console.warn('fetchNarrative failed',e);
-                const fallback = document.getElementById('narrative-summary');
-                if(fallback && fallback.textContent.includes('Fetching')) fallback.textContent = t('narrative_no_drivers');
             }
-        }
-        async function fetchAlerts(){
-            try{
-                const r = await fetch('/alerts?limit=5'); if(!r.ok) throw new Error(r.status);
-                const arr = await r.json();
-                const tbody = document.getElementById('alerts-tbody');
-                const countEl = document.getElementById('alerts-count');
-                if(countEl) countEl.textContent = arr.length;
-                if(!arr.length){ tbody.innerHTML='<tr><td colspan="4" class="text-center small text-muted">'+t('alerts_no')+'</td></tr>'; return; }
-                tbody.innerHTML='';
-                arr.slice(0,5).forEach((a, idx)=>{
-                    const sev = a.severity||'INFO';
-                    const sevTr = translateSeverity(sev);
-                    const sevColor = sev==='CRITICAL'?'danger': sev==='WARNING'?'warning':'info';
-                    const tt = new Date(a.dispatched_at).toLocaleTimeString();
-                    const tr=document.createElement('tr');
-                    tr.style.cursor='pointer';
-                    tr.title='Click to expand details';
-                    tr.dataset.idx=idx;
-                    tr.innerHTML='<td class="small">'+tt+'</td><td><span class="badge bg-'+sevColor+'">'+sevTr+'</span></td><td class="small">'+(a.title||a.rule_id||'-')+'</td><td class="small">'+Math.round(a.composite_score||0)+'</td>';
-                    // Detail row (hidden by default)
-                    const detailTr=document.createElement('tr');
-                    detailTr.id='alert-detail-'+idx;
-                    detailTr.style.display='none';
-                    const chips = Object.entries(a.vital_signs||{}).map(([k,v])=>{
-                        let chipColor='bg-light text-dark border';
-                        const num=Math.round(v);
-                        if(k==='liquidity' && num<20) chipColor='bg-danger';
-                        else if(num>80) chipColor='bg-danger';
-                        else if(num>60) chipColor='bg-warning text-dark';
-                        else if(num>40) chipColor='bg-info';
-                        else chipColor='bg-success';
-                        return '<span class="badge '+chipColor+'" style="margin:2px; font-size:.7rem;">'+k+': '+num+'</span>';
-                    }).join(' ');
-                    // Escape message for HTML
-                    const rawMsg = (a.message||'');
-                    const escMsg = rawMsg.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-                    detailTr.innerHTML='<td colspan="4" class="p-2" style="background:#f8f9fa; border-left:3px solid '+(sev==='CRITICAL'?'#dc3545':sev==='WARNING'?'#ffc107':'#0d6efd')+';">'
-                        +'<div style="white-space:pre-wrap; font-size:.78rem; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; background:#fff; border:1px solid #e3e7ee; border-radius:.5rem; padding:.6rem; margin-bottom:.5rem; line-height:1.35;">'+escMsg+'</div>'
-                        +'<div class="small mb-1"><strong>Vital signs:</strong> '+(chips||'<span class="text-muted">—</span>')+'</div>'
-                        +'<div class="small text-muted">Rule: <code>'+(a.rule_id||'-')+'</code> • State: '+a.state+' • Click row to collapse</div>'
-                        +'</td>';
-                    tr.addEventListener('click', ()=>{
-                        const d=document.getElementById('alert-detail-'+idx);
-                        if(!d) return;
-                        const isHidden = d.style.display==='none';
-                        d.style.display = isHidden ? 'table-row' : 'none';
-                        tr.classList.toggle('table-active', isHidden);
-                    });
-                    tbody.appendChild(tr);
-                    tbody.appendChild(detailTr);
-                });
-            }catch(e){ console.warn('fetchAlerts failed',e); const tbody=document.getElementById('alerts-tbody'); if(tbody) tbody.innerHTML='<tr><td colspan="4" class="text-center small text-muted">'+t('alerts_unavailable')+'</td></tr>'; }
-        }
-        async function fetchSymbolsPanel(){
-            try{
-                const r = await fetch('/symbols'); if(!r.ok) throw new Error(r.status);
-                const j = await r.json();
-                document.getElementById('symbols-count').textContent = j.count ?? j.symbols.length;
-                document.getElementById('symbols-list').textContent = (j.symbols||[]).slice(0,6).join(', ') + ((j.symbols||[]).length>6?' ...':'');
-            }catch(e){ console.warn('fetchSymbols failed',e); }
-            try{
-                const rt = await fetch('/tickers'); 
-                const tbody = document.getElementById('tickers-tbody');
-                if(rt.ok){
-                    const tj = await rt.json();
-                    tbody.innerHTML='';
-                    for(const sym of ['BTCUSDT','ETHUSDT','SOLUSDT']){
-                        const d = tj[sym];
-                        if(!d){ continue; }
-                        const price = d.price!=null ? Number(d.price).toLocaleString(undefined,{maximumFractionDigits:2}) : '-';
-                        const pct = d.priceChangePercent!=null ? (d.priceChangePercent>0?'+'+d.priceChangePercent.toFixed(2):d.priceChangePercent.toFixed(2))+'%' : '-';
-                        const pctColor = d.priceChangePercent>0 ? 'text-success' : d.priceChangePercent<0 ? 'text-danger' : 'text-muted';
-                        const vol = d.volume!=null ? Number(d.volume).toFixed(1) : '-';
-                        const funding = d.fundingRate!=null ? (d.fundingRate*100).toFixed(4)+'%' : '—';
-                        const tr=document.createElement('tr');
-                        tr.innerHTML='<td><strong>'+sym.replace('USDT','')+'</strong></td><td>'+price+'</td><td class="'+pctColor+'">'+pct+'</td><td class="small">'+vol+'</td><td class="small">'+funding+'</td><td class="small text-muted">'+t('tickers_live')+'</td>';
-                        tbody.appendChild(tr);
-                    }
-                    if(!tbody.children.length) tbody.innerHTML='<tr><td colspan="6" class="text-center small text-muted">'+t('tickers_loading')+'</td></tr>';
-                } else {
-                    const tbody2=document.getElementById('tickers-tbody');
-                    const syms = (await (await fetch('/symbols')).json()).symbols || [];
-                    tbody2.innerHTML='';
-                    syms.slice(0,3).forEach(s=>{
-                        const tr=document.createElement('tr');
-                        tr.innerHTML='<td>'+s.toUpperCase()+'</td><td>—</td><td>—</td><td>—</td><td>funding —</td><td class="small text-muted">placeholder</td>';
-                        tbody2.appendChild(tr);
-                    });
-                }
-            }catch(e){ console.warn('fetchTickers failed',e); const tb=document.getElementById('tickers-tbody'); if(tb) tb.innerHTML='<tr><td colspan="6" class="text-center small text-muted">'+t('tickers_offline')+'</td></tr>'; }
-        }
-        async function fetchCausal(){
-            try{
-                const r = await fetch('/causal_graph'); if(!r.ok) throw new Error(r.status);
-                const cg = await r.json();
-                const el = document.getElementById('causal-edges');
-                const badge = document.getElementById('causal-status');
-                if(!cg.edges || !cg.edges.length){
-                    el.textContent = t('causal_no_edges');
-                    el.dataset.empty='1';
-                    if(badge){ badge.textContent=t('causal_empty'); badge.className='badge bg-warning text-dark'; }
-                    return;
-                }
-                if(badge){ badge.textContent=cg.edges.length+' edges'; badge.className='badge bg-success'; }
-                el.dataset.empty='';
-                el.innerHTML = cg.edges.slice(0,5).map(e=> '<span class="badge bg-light text-dark border">'+e.source+' → '+e.target+'</span> corr '+Number(e.correlation).toFixed(2)+' lag '+e.lag_seconds+'s').join(' ') 
-                    + '<br><small class="text-muted">strongest: '+(cg.strongest_causes||[]).map(e=>e.source+'→'+e.target).join(', ')+'</small>';
-            }catch(e){ console.warn('fetchCausal failed',e); const el=document.getElementById('causal-edges'); if(el) el.textContent=t('causal_error')+' — fallback ok.'; const b=document.getElementById('causal-status'); if(b){ b.textContent=t('causal_error'); b.className='badge bg-danger'; } }
-        }
 
-        // ===== Support links (opt-in) =====
-        // GET /support returns empty strings unless the deployment explicitly
-        // configured them, so a self-hosted instance shows nothing at all.
-        // The links are built with DOM APIs (no innerHTML), so a configured
-        // value can never inject markup into the page.
-        let supportInfo = null;
-        function renderSupport(){
-            const el = document.getElementById('support-links');
-            if(!el) return;
-            el.innerHTML = '';
-            const s = supportInfo;
-            if(!s){ el.style.display='none'; return; }
-            const parts = [];
-            if(s.sponsor_url){
-                const a = document.createElement('a');
-                a.href = s.sponsor_url;
-                a.target = '_blank';
-                a.rel = 'noopener noreferrer';
-                a.textContent = s.sponsor_label || t('support_label');
-                parts.push(a);
-            }
-            if(s.crypto_address){
-                const span = document.createElement('span');
-                span.textContent = t('support_crypto') + ' ' + s.crypto_address;
-                parts.push(span);
-            }
-            if(!parts.length){ el.style.display='none'; return; }
-            parts.forEach((node, i)=>{
-                if(i) el.appendChild(document.createTextNode(' • '));
-                el.appendChild(node);
+            const rec = document.getElementById('narrative-recommendation');
+            rec.textContent = n.recommendation || '—';
+            const recWrap = document.getElementById('narrative-recommendation-wrap');
+            recWrap.classList.remove('critical', 'warning');
+            if(sev === 'CRITICAL') recWrap.classList.add('critical');
+            else if(sev === 'WARNING') recWrap.classList.add('warning');
+
+            const segDiv = document.getElementById('narrative-segments');
+            segDiv.textContent = '';
+            (n.segments || []).slice(0, 3).forEach(s => {
+                const div = document.createElement('div');
+                div.className = 'segment' + (s.severity === 'CRITICAL' ? ' critical' : s.severity === 'WARNING' ? ' warning' : '');
+                const title = document.createElement('div');
+                title.className = 'segment-title';
+                title.textContent = s.title;
+                const badge = document.createElement('span');
+                badge.className = 'badge ' + (s.severity === 'CRITICAL' ? 'badge-danger' : s.severity === 'WARNING' ? 'badge-warn' : 'badge-soft');
+                badge.textContent = translateSeverity(s.severity);
+                title.appendChild(document.createTextNode(' '));
+                title.appendChild(badge);
+                const body = document.createElement('div');
+                body.className = 'segment-body';
+                body.textContent = s.body;
+                div.appendChild(title);
+                div.appendChild(body);
+                segDiv.appendChild(div);
             });
-            el.style.display='';
-        }
-        async function loadSupport(){
-            try{
-                const r = await fetch('/support');
-                if(!r.ok) return;
-                supportInfo = await r.json();
-                renderSupport();
-            }catch(e){ console.debug('support links unavailable', e); }
-        }
 
-        async function fetchVital(){
-            try{
-                const rv = await fetch('/vital_signs'); if(!rv.ok) throw new Error(rv.status);
-                const v = await rv.json(); updateUI(v);
-                const rs = await fetch('/state'); if(rs.ok){ const s = await rs.json(); updateState(s); pushChart(s.composite_score); }
-                document.getElementById('chart-status').textContent = t('chart_live')+' ' + new Date().toLocaleTimeString();
-                document.getElementById('chart-status').className='badge bg-success';
-                fetchNarrative(); fetchAlerts(); fetchSymbolsPanel(); fetchCausal();
-            }catch(e){ console.error('fetchVital failed',e); document.getElementById('chart-status').textContent='fetch error'; document.getElementById('chart-status').className='badge bg-danger'; }
+            const interpEl = document.getElementById('interpretation');
+            interpEl.dataset.fromNarrative = '1';
+            interpEl.textContent = '';
+            const strong = document.createElement('strong');
+            strong.textContent = n.headline || '';
+            interpEl.appendChild(strong);
+            interpEl.appendChild(document.createElement('br'));
+            interpEl.appendChild(document.createTextNode(n.summary || ''));
+            const small = document.createElement('small');
+            small.className = 'faint';
+            small.textContent = n.recommendation || '';
+            interpEl.appendChild(document.createElement('br'));
+            interpEl.appendChild(small);
+        }catch(e){
+            console.warn('fetchNarrative failed', e);
         }
+    }
 
-        let ws;
-        function connectWS(){
-            try{
-                const proto = location.protocol==='https:'?'wss:':'ws:';
-                ws = new WebSocket(`${proto}//${location.host}/ws/vital_signs`);
-                ws.onopen = ()=>{ document.getElementById('ws-status').textContent='connected'; document.getElementById('ws-status').className='badge bg-success'; };
-                ws.onmessage = (ev)=>{
-                    try{
-                        const msg = JSON.parse(ev.data);
-                        if(msg.type==='vital_signs' && msg.data){
-                            const d = msg.data;
-                            const comp = Math.round((d.liquidity.score+d.volatility.score+d.stress.score+d.leverage.score+d.fear.score+d.activity.score)/6);
-                            pushChart(comp);
-                            updateUI({liquidity:d.liquidity, volatility:d.volatility, stress:d.stress, leverage:d.leverage, fear:d.fear, activity:d.activity, timestamp:msg.timestamp});
-                        }
-                    }catch(e){ console.error(e); }
-                };
-                ws.onclose = ()=>{ document.getElementById('ws-status').textContent='disconnected'; document.getElementById('ws-status').className='badge bg-warning text-dark'; setTimeout(connectWS, 3000); };
-                ws.onerror = ()=>{ document.getElementById('ws-status').textContent='error'; };
-            }catch(e){ console.error('WS connect failed',e); }
+    // ===== Alerts =====
+    async function fetchAlerts(){
+        const tbody = document.getElementById('alerts-tbody');
+        try{
+            const r = await fetch('/alerts?limit=5'); if(!r.ok) throw new Error(r.status);
+            const arr = await r.json();
+            const countEl = document.getElementById('alerts-count');
+            if(countEl) countEl.textContent = arr.length;
+            tbody.textContent = '';
+            if(!arr.length){
+                const tr = document.createElement('tr');
+                const td = document.createElement('td');
+                td.colSpan = 4;
+                td.className = 'faint';
+                td.style.textAlign = 'center';
+                td.textContent = t('alerts_no');
+                tr.appendChild(td);
+                tbody.appendChild(tr);
+                return;
+            }
+            arr.slice(0, 5).forEach((a, idx) => {
+                const sev = a.severity || 'INFO';
+                const tr = document.createElement('tr');
+                tr.className = 'clickable';
+
+                const tdTime = document.createElement('td');
+                tdTime.className = 'num';
+                tdTime.textContent = new Date(a.dispatched_at).toLocaleTimeString();
+                const tdSev = document.createElement('td');
+                const badge = document.createElement('span');
+                badge.className = 'badge ' + (sev === 'CRITICAL' ? 'badge-danger' : sev === 'WARNING' ? 'badge-warn' : 'badge-info');
+                badge.textContent = translateSeverity(sev);
+                tdSev.appendChild(badge);
+                const tdTitle = document.createElement('td');
+                tdTitle.textContent = a.title || a.rule_id || '-';
+                const tdComp = document.createElement('td');
+                tdComp.className = 'num';
+                tdComp.textContent = Math.round(a.composite_score || 0);
+                tr.appendChild(tdTime);
+                tr.appendChild(tdSev);
+                tr.appendChild(tdTitle);
+                tr.appendChild(tdComp);
+
+                const detailTr = document.createElement('tr');
+                detailTr.id = 'alert-detail-' + idx;
+                detailTr.style.display = 'none';
+                const td = document.createElement('td');
+                td.colSpan = 4;
+                td.style.padding = '10px';
+                td.style.background = 'var(--surface-2)';
+                td.style.borderLeft = '3px solid ' + (sev === 'CRITICAL' ? 'var(--danger)' : sev === 'WARNING' ? 'var(--warn)' : 'var(--accent)');
+
+                const box = document.createElement('div');
+                box.className = 'detail-box';
+                box.textContent = a.message || '';
+                td.appendChild(box);
+
+                const chips = document.createElement('div');
+                chips.className = 'drivers';
+                chips.style.marginTop = '8px';
+                Object.entries(a.vital_signs || {}).forEach(([k, v]) => {
+                    const chip = document.createElement('span');
+                    chip.className = 'tag plain';
+                    chip.textContent = k + ': ' + Math.round(v);
+                    chips.appendChild(chip);
+                });
+                td.appendChild(chips);
+
+                const meta = document.createElement('div');
+                meta.className = 'faint';
+                meta.style.fontSize = '12px';
+                meta.style.marginTop = '6px';
+                meta.textContent = `Rule: ${a.rule_id || '-'} · State: ${a.state || '-'}`;
+                td.appendChild(meta);
+
+                detailTr.appendChild(td);
+                tr.addEventListener('click', () => {
+                    const hidden = detailTr.style.display === 'none';
+                    detailTr.style.display = hidden ? 'table-row' : 'none';
+                    tr.classList.toggle('active', hidden);
+                });
+                tbody.appendChild(tr);
+                tbody.appendChild(detailTr);
+            });
+        }catch(e){
+            console.warn('fetchAlerts failed', e);
+            tbody.textContent = '';
+            const tr = document.createElement('tr');
+            const td = document.createElement('td');
+            td.colSpan = 4;
+            td.className = 'faint';
+            td.style.textAlign = 'center';
+            td.textContent = t('alerts_unavailable');
+            tr.appendChild(td);
+            tbody.appendChild(tr);
         }
+    }
 
-        async function loadHistory(){
-            try{
-                const rv = await fetch('/vital_signs/history?hours=1');
-                if(rv.ok){
-                    const j = await rv.json();
-                    const pts = Array.isArray(j) ? j : (j.points || []);
-                    if(pts.length){
-                        pts.sort((a,b)=>a.timestamp-b.timestamp);
-                        const slice = pts.slice(-50);
-                        slice.forEach(p=>{
-                            const tt = new Date(p.timestamp).toLocaleTimeString();
-                            chart.data.labels.push(tt);
-                            const comp = p.composite_score ?? p.composite ?? 0;
-                            chart.data.datasets[0].data.push(comp);
-                        });
-                        chart.update();
-                        console.log('vital_signs history loaded', slice.length);
-                        document.getElementById('chart-status').textContent = t('chart_history')+' '+slice.length+' pts + live';
-                    }
-                }
-            }catch(e){ console.error('vital_signs history load failed',e); }
-            try{
-                const rs = await fetch('/state/history?hours=1');
-                if(rs.ok){
-                    const j = await rs.json();
-                    const pts = Array.isArray(j) ? j : (j.points || []);
-                    if(pts.length) console.log('state history loaded', pts.length);
-                }
-            }catch(e){ console.error('state history load failed',e); }
+    // ===== Tickers =====
+    async function fetchSymbolsPanel(){
+        try{
+            const r = await fetch('/symbols'); if(!r.ok) throw new Error(r.status);
+            const j = await r.json();
+            document.getElementById('symbols-count').textContent = j.count ?? (j.symbols || []).length;
+        }catch(e){ console.warn('fetchSymbols failed', e); }
+        const tbody = document.getElementById('tickers-tbody');
+        try{
+            const rt = await fetch('/tickers');
+            if(!rt.ok) throw new Error(rt.status);
+            const tj = await rt.json();
+            tbody.textContent = '';
+            ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'].forEach(sym => {
+                const d = tj[sym];
+                if(!d) return;
+                const tr = document.createElement('tr');
+                const cells = [
+                    sym.replace('USDT', ''),
+                    d.price != null ? Number(d.price).toLocaleString(undefined, { maximumFractionDigits: 2 }) : '-',
+                    d.priceChangePercent != null ? (d.priceChangePercent > 0 ? '+' : '') + d.priceChangePercent.toFixed(2) + '%' : '-',
+                    d.volume != null ? Number(d.volume).toFixed(1) : '-',
+                    d.fundingRate != null ? (d.fundingRate * 100).toFixed(4) + '%' : '—'
+                ];
+                cells.forEach((value, i) => {
+                    const td = document.createElement('td');
+                    td.className = i === 2 && d.priceChangePercent > 0 ? 'num up' : i === 2 && d.priceChangePercent < 0 ? 'num down' : 'num';
+                    td.textContent = value;
+                    tr.appendChild(td);
+                });
+                tbody.appendChild(tr);
+            });
+            if(!tbody.children.length){
+                const tr = document.createElement('tr');
+                const td = document.createElement('td');
+                td.colSpan = 5;
+                td.className = 'faint';
+                td.style.textAlign = 'center';
+                td.textContent = t('tickers_offline');
+                tr.appendChild(td);
+                tbody.appendChild(tr);
+            }
+        }catch(e){
+            console.warn('fetchTickers failed', e);
+            tbody.textContent = '';
+            const tr = document.createElement('tr');
+            const td = document.createElement('td');
+            td.colSpan = 5;
+            td.className = 'faint';
+            td.style.textAlign = 'center';
+            td.textContent = t('tickers_offline');
+            tr.appendChild(td);
+            tbody.appendChild(tr);
         }
+    }
 
-        // Language switcher init
-        document.getElementById('lang').addEventListener('change', (e)=>{
-            currentLang = e.target.value;
-            localStorage.setItem('lang', currentLang);
-            applyI18n();
+    // ===== Causal graph =====
+    async function fetchCausal(){
+        const el = document.getElementById('causal-edges');
+        const badge = document.getElementById('causal-status');
+        try{
+            const r = await fetch('/causal_graph'); if(!r.ok) throw new Error(r.status);
+            const cg = await r.json();
+            if(!cg.edges || !cg.edges.length){
+                el.textContent = t('causal_no_edges');
+                el.dataset.empty = '1';
+                if(badge){ badge.textContent = t('causal_empty'); badge.className = 'badge badge-warn'; }
+                return;
+            }
+            el.dataset.empty = '';
+            if(badge){ badge.textContent = cg.edges.length + ' edges'; badge.className = 'badge badge-ok'; }
+            el.textContent = '';
+            const chips = document.createElement('div');
+            chips.className = 'drivers';
+            cg.edges.slice(0, 5).forEach(e => {
+                const chip = document.createElement('span');
+                chip.className = 'tag plain';
+                chip.textContent = `${e.source} → ${e.target} · corr ${Number(e.correlation).toFixed(2)} · lag ${e.lag_seconds}s`;
+                chips.appendChild(chip);
+            });
+            el.appendChild(chips);
+            if((cg.strongest_causes || []).length){
+                const strongest = document.createElement('div');
+                strongest.className = 'faint';
+                strongest.style.fontSize = '12px';
+                strongest.style.marginTop = '8px';
+                strongest.textContent = 'strongest: ' + cg.strongest_causes.map(e => `${e.source}→${e.target}`).join(', ');
+                el.appendChild(strongest);
+            }
+        }catch(e){
+            console.warn('fetchCausal failed', e);
+            if(el) el.textContent = t('causal_error');
+            if(badge){ badge.textContent = t('causal_error'); badge.className = 'badge badge-danger'; }
+        }
+    }
+
+    // ===== Support links (opt-in) =====
+    // GET /support returns empty strings unless the deployment explicitly
+    // configured them, so a self-hosted instance shows nothing at all.
+    // The links are built with DOM APIs (no innerHTML), so a configured
+    // value can never inject markup into the page.
+    let supportInfo = null;
+    function renderSupport(){
+        const el = document.getElementById('support-links');
+        const pill = document.getElementById('support-pill');
+        if(el) el.textContent = '';
+        const s = supportInfo;
+        if(!s) { if(el) el.style.display = 'none'; if(pill) pill.hidden = true; return; }
+
+        const parts = [];
+        if(s.sponsor_url){
+            const a = document.createElement('a');
+            a.href = s.sponsor_url;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            a.textContent = s.sponsor_label || t('support_label');
+            parts.push(a);
+            if(pill){
+                pill.href = s.sponsor_url;
+                pill.target = '_blank';
+                pill.rel = 'noopener noreferrer';
+                pill.textContent = s.sponsor_label || t('support_label');
+                pill.hidden = false;
+            }
+        }else if(pill){
+            pill.hidden = true;
+        }
+        if(s.crypto_address){
+            const span = document.createElement('span');
+            span.textContent = t('support_crypto') + ' ' + s.crypto_address;
+            parts.push(span);
+        }
+        if(!parts.length || !el){ if(el) el.style.display = 'none'; return; }
+        parts.forEach((node, i) => {
+            if(i) el.appendChild(document.createTextNode(' • '));
+            el.appendChild(node);
+        });
+        el.style.display = '';
+    }
+    async function loadSupport(){
+        try{
+            const r = await fetch('/support');
+            if(!r.ok) return;
+            supportInfo = await r.json();
             renderSupport();
-        });
-        applyI18n();
+        }catch(e){ console.debug('support links unavailable', e); }
+    }
 
-        // Init: load history to survive refresh, then WS + REST polling every 3s
-        loadHistory();
-        loadSupport();
-        connectWS();
-        fetchVital();
-        fetchNarrative(); fetchAlerts(); fetchSymbolsPanel(); fetchCausal();
-        setInterval(fetchVital, 3000);
-
-        // Initial interpretation placeholder if not overwritten
-        const interpEl = document.getElementById('interpretation');
-        if(!interpEl.dataset.fromNarrative){
-            const isUk = currentLang==='uk';
-            interpEl.innerHTML = isUk ?
-                `Останні дані (real Binance):<br><small>liquidity 6 (Healthy, але depth лише 20 рівнів — тонкий стакан), volatility 100 High (356% annualized на 20 свічках — дуже висока волатильність за останні 20хв), stress 27 Healthy (ліквідацій 0/хв), fear 71 Greed (але код помилково маркує Extreme Fear), activity 60 (обʼєм 1.7T quote). Composite 47.1 → <b>TENSION</b>. Організм на межі: ще не STRESS, але вже чутливий.</small>` :
-                `Latest data (real Binance):<br><small>liquidity 6 (Healthy, but depth only 20 levels — thin book), volatility 100 High (356% annualized on 20 candles — very high last 20m), stress 27 Healthy (0 liquidations/min), fear 71 Greed (but code may mark Extreme Fear), activity 60 (volume 1.7T quote). Composite 47.1 → <b>TENSION</b>. Organism on edge: not yet STRESS, but sensitive.</small>`;
+    // ===== Polling =====
+    async function fetchVital(){
+        try{
+            const rv = await fetch('/vital_signs'); if(!rv.ok) throw new Error(rv.status);
+            const v = await rv.json(); updateUI(v);
+            const rs = await fetch('/state');
+            if(rs.ok){ const s = await rs.json(); updateState(s); pushChart(s.composite_score); }
+            beat();
+            const status = document.getElementById('chart-status');
+            if(chartMode === 'live'){
+                status.textContent = t('chart_live') + ' ' + new Date().toLocaleTimeString();
+                status.className = 'badge badge-ok';
+            }
+            fetchNarrative(); fetchAlerts(); fetchSymbolsPanel(); fetchCausal();
+        }catch(e){
+            console.error('fetchVital failed', e);
+            const status = document.getElementById('chart-status');
+            if(status){ status.textContent = 'fetch error'; status.className = 'badge badge-danger'; }
         }
-    </script>
+    }
+
+    let ws;
+    function connectWS(){
+        try{
+            const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+            ws = new WebSocket(`${proto}//${location.host}/ws/vital_signs`);
+            const statusEl = document.getElementById('ws-status');
+            ws.onopen = () => { statusEl.textContent = 'connected'; statusEl.className = 'badge badge-ok'; };
+            ws.onmessage = (ev) => {
+                try{
+                    const msg = JSON.parse(ev.data);
+                    if(msg.type === 'vital_signs' && msg.data){
+                        const d = msg.data;
+                        const comp = Math.round((d.liquidity.score + d.volatility.score + d.stress.score + d.leverage.score + d.fear.score + d.activity.score) / 6);
+                        pushChart(comp);
+                        updateUI({ liquidity: d.liquidity, volatility: d.volatility, stress: d.stress, leverage: d.leverage, fear: d.fear, activity: d.activity, timestamp: msg.timestamp });
+                    }
+                }catch(e){ console.error(e); }
+            };
+            ws.onclose = () => { statusEl.textContent = 'disconnected'; statusEl.className = 'badge badge-warn'; setTimeout(connectWS, 3000); };
+            ws.onerror = () => { statusEl.textContent = 'error'; statusEl.className = 'badge badge-danger'; };
+        }catch(e){ console.error('WS connect failed', e); }
+    }
+
+    // ===== Init =====
+    document.getElementById('lang').addEventListener('change', (e) => {
+        currentLang = e.target.value;
+        localStorage.setItem('lang', currentLang);
+        applyI18n();
+        renderSupport();
+    });
+    document.getElementById('theme-toggle').addEventListener('click', () => {
+        setTheme(currentTheme === 'dark' ? 'light' : 'dark');
+    });
+    document.getElementById('chart-range').addEventListener('click', (e) => {
+        const btn = e.target.closest('.range-btn');
+        if(!btn) return;
+        const hours = btn.dataset.hours;
+        setChartMode(hours === 'live' ? 'live' : Number(hours));
+    });
+
+    applyI18n();
+    loadSupport();
+    connectWS();
+    fetchVital();
+    setInterval(fetchVital, 3000);
+</script>
 </body>
 </html>
