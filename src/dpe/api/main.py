@@ -229,14 +229,35 @@ async def _run_background_ingestion() -> None:
     global last_vital_signs, last_state_check
 
     accumulator = _resolve_accumulator()
+    live_snapshot: dict[str, Any] = {}
     try:
         # Keep the live snapshot warm (the cache TTL expires between cycles).
-        await _fetch_live_snapshot_cached()
+        live_snapshot = await _fetch_live_snapshot_cached()
     except Exception as e:
         logger.warning("live snapshot refresh failed: %s", e)
     snapshot = await _compute_vital_signs(accumulator)
     composite, state = _classify_snapshot(snapshot)
     _persist_history(accumulator, snapshot, composite, state)
+    # Record this cycle's open interest from the live snapshot so the stress
+    # calculator can measure real OI change against previous cycles. The
+    # (symbol, timestamp) primary key makes a repeated store idempotent.
+    open_interest = live_snapshot.get("open_interest")
+    if open_interest is not None:
+        try:
+            accumulator.store_open_interest(
+                "btcusdt", float(open_interest), int(snapshot.timestamp)
+            )
+        except Exception as e:
+            logger.warning("open interest store failed: %s", e)
+    # Evaluate alerts from the cycle itself, not only on REST requests, so a
+    # running instance notifies even with no dashboard attached. The REST
+    # handlers evaluate too; the per-rule cooldown deduplicates them.
+    try:
+        alerts = alert_manager.check(state, composite, snapshot)
+        for _alert in alerts:
+            asyncio.create_task(alert_manager.dispatch(_alert))
+    except Exception as e:
+        logger.warning("alert check failed in background ingestion: %s", e)
     last_vital_signs = snapshot
     last_state_check = float(snapshot.timestamp)
     logger.info(

@@ -5,6 +5,11 @@ Handles tiered WebSocket paths:
 - /market/ws: liquidations, mark price, klines, funding rates
 
 Uses the `websockets` library with asyncio.
+
+Not wired into the runtime: the API lifespan does not start this manager
+and no subscriptions or callbacks are registered here. Live data flows
+through the REST snapshot in :mod:`dpe.api.main`; the server-side
+``/ws/vital_signs`` stream to dashboard clients is a separate path.
 """
 
 import asyncio

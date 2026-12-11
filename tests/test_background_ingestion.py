@@ -195,3 +195,70 @@ async def test_history_endpoints_serve_background_samples(acc, monkeypatch):
     assert states.status_code == 200
     assert states.json()["count"] == 1
     assert states.json()["points"][0]["new_state"] in _STATES
+
+
+async def test_background_cycle_stores_open_interest(acc, monkeypatch):
+    """Each cycle records the snapshot open interest for the next cycles."""
+    monkeypatch.setattr(api_main, "_resolve_accumulator", lambda: acc)
+
+    await api_main._run_background_ingestion()
+    history = acc.get_open_interest_history("btcusdt", hours=1)
+    assert len(history) == 1
+    assert history[0]["symbol"] == "btcusdt"
+    assert history[0]["open_interest"] == 1000.0
+
+    # A short real sleep keeps the next snapshot timestamp distinct.
+    await asyncio.sleep(0.01)
+    await api_main._run_background_ingestion()
+    assert len(acc.get_open_interest_history("btcusdt", hours=1)) == 2
+
+
+async def test_background_cycle_evaluates_alerts(acc, monkeypatch):
+    """The cycle checks alerts itself, with the persisted state/composite."""
+
+    class _FakeAlertManager:
+        def __init__(self) -> None:
+            self.check_calls: list[tuple] = []
+            self.dispatched: list[object] = []
+
+        def check(self, state, composite, snapshot):
+            self.check_calls.append((state, composite, snapshot))
+            return ["alert-1"]
+
+        async def dispatch(self, alert):
+            self.dispatched.append(alert)
+            return alert
+
+    fake = _FakeAlertManager()
+    monkeypatch.setattr(api_main, "alert_manager", fake)
+    monkeypatch.setattr(api_main, "_resolve_accumulator", lambda: acc)
+
+    await api_main._run_background_ingestion()
+    # Let the scheduled dispatch task run.
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+
+    assert len(fake.check_calls) == 1
+    state, composite, snapshot = fake.check_calls[0]
+    persisted = acc.get_vital_signs_history(hours=1)
+    assert len(persisted) == 1
+    assert state.value == persisted[0]["overall_state"]
+    assert composite == pytest.approx(persisted[0]["composite_score"])
+    assert snapshot is api_main.last_vital_signs
+    assert fake.dispatched == ["alert-1"]
+
+
+async def test_background_alert_failure_does_not_break_cycle(acc, monkeypatch):
+    """A failing alert check is logged, the sample is still persisted."""
+
+    class _RaisingAlertManager:
+        def check(self, state, composite, snapshot):
+            raise RuntimeError("alerts unavailable")
+
+    monkeypatch.setattr(api_main, "alert_manager", _RaisingAlertManager())
+    monkeypatch.setattr(api_main, "_resolve_accumulator", lambda: acc)
+
+    await api_main._run_background_ingestion()
+
+    assert len(acc.get_vital_signs_history(hours=1)) == 1
+    assert len(acc.get_state_history(hours=1)) == 1
