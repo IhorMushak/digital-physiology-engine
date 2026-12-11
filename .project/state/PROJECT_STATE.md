@@ -1,6 +1,6 @@
 # Project State
 
-## Last Updated: 2026-12-10T05:18:00Z
+## Last Updated: 2026-12-11T07:08:00Z
 
 ## Current Phase
 Post-review hardening + soft monetization (P0/P1/P2 завершено, додано opt-in механізм
