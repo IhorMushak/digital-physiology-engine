@@ -2,6 +2,13 @@
 
 Implements the hysteresis-based state machine:
 HEALTHY → TENSION → STRESS → ACUTE_SHOCK
+
+Transitions are gated asymmetrically (2B):
+- escalation (candidate more severe than current) applies on the first
+  evaluation, gated only by `escalation_dwell_seconds` (0 = immediate);
+- recovery (candidate less severe than current) must be earned: the current
+  state has to be held for `recovery_dwell_seconds` AND the same lower
+  candidate has to be seen `min_consecutive` times in a row.
 """
 
 from __future__ import annotations
@@ -52,20 +59,42 @@ class StateClassifier:
         thresholds: VitalSignsThresholds | None = None,
         min_time_in_state: float | None = None,
         min_consecutive: int | None = None,
+        escalation_dwell_seconds: float | None = None,
+        recovery_dwell_seconds: float | None = None,
     ):
         if thresholds is None:
             thresholds = VitalSignsThresholds(critical=80, warning=60, healthy=30)
         self.thresholds = thresholds
-        # A transition is applied only after the state was held long enough and
-        # the new state was seen in `_MIN_CONSECUTIVE` consecutive evaluations.
-        self.min_time_in_state = (
-            float(settings.state_machine.min_time_in_state)
-            if min_time_in_state is None
-            else float(min_time_in_state)
-        )
+        # Deprecated symmetric dwell (pre-2B). When passed explicitly it still
+        # gates both directions; otherwise it is only kept for introspection
+        # and the asymmetric 2B defaults from settings apply.
+        legacy_dwell: float | None
+        if min_time_in_state is None:
+            self.min_time_in_state = float(settings.state_machine.min_time_in_state)
+            legacy_dwell = None
+        else:
+            self.min_time_in_state = float(min_time_in_state)
+            legacy_dwell = float(min_time_in_state)
         self.min_consecutive = (
             self._MIN_CONSECUTIVE if min_consecutive is None else int(min_consecutive)
         )
+        # 2B asymmetric dwell gate: escalations are immediate by default
+        # (escalation_dwell_seconds=0, no min_consecutive requirement);
+        # recovery requires the current state to be held for
+        # recovery_dwell_seconds AND min_consecutive consecutive evaluations
+        # of the same lower candidate.
+        if escalation_dwell_seconds is not None:
+            self.escalation_dwell_seconds = float(escalation_dwell_seconds)
+        elif legacy_dwell is not None:
+            self.escalation_dwell_seconds = legacy_dwell
+        else:
+            self.escalation_dwell_seconds = float(settings.state_machine.escalation_dwell_seconds)
+        if recovery_dwell_seconds is not None:
+            self.recovery_dwell_seconds = float(recovery_dwell_seconds)
+        elif legacy_dwell is not None:
+            self.recovery_dwell_seconds = legacy_dwell
+        else:
+            self.recovery_dwell_seconds = float(settings.state_machine.recovery_dwell_seconds)
         self._current_state: OrganismState = OrganismState.HEALTHY
         self._time_in_current_state: float = 0.0
         self._consecutive_count: int = 0
@@ -158,9 +187,12 @@ class StateClassifier:
         prev = self._current_state
         candidate = self.classify_state(composite)
 
-        # Dwell time: a new state must be observed `_min_consecutive` times in a
-        # row and the current state must have been held for `min_time_in_state`
-        # seconds before the transition is applied.
+        # 2B asymmetric dwell gate. A candidate equal to the current state
+        # drops any pending recovery; a different candidate restarts the
+        # consecutive counter. Escalations apply on the first evaluation;
+        # recovery additionally requires `recovery_dwell_seconds` in the
+        # current state and `min_consecutive` consecutive evaluations of the
+        # same lower candidate.
         new_state = prev
         transition_type = "STABLE"
         if candidate == prev:
@@ -172,20 +204,30 @@ class StateClassifier:
             else:
                 self._pending_state = candidate
                 self._pending_count = 1
-            dwell_ok = self._time_in_current_state >= self.min_time_in_state
-            if self._pending_count >= self.min_consecutive and dwell_ok:
+            escalating = self._SEVERITY[candidate] > self._SEVERITY[prev]
+            if escalating:
+                # Immediate by default: only the (zero) escalation dwell gates
+                # it, `min_consecutive` does not apply.
+                dwell_required = self.escalation_dwell_seconds
+                consecutive_ok = True
+            else:
+                dwell_required = self.recovery_dwell_seconds
+                consecutive_ok = self._pending_count >= self.min_consecutive
+            dwell_ok = self._time_in_current_state >= dwell_required
+            if dwell_ok and consecutive_ok:
                 new_state = candidate
                 self._pending_state = None
                 self._pending_count = 0
             else:
                 logger.debug(
-                    "transition %s -> %s delayed (%d/%d consecutive, %.1fs/%ss in state)",
+                    "%s %s -> %s delayed (%d/%d consecutive, %.1fs/%.1fs in state)",
+                    "escalation" if escalating else "recovery",
                     prev.value,
                     candidate.value,
                     self._pending_count,
                     self.min_consecutive,
                     self._time_in_current_state,
-                    self.min_time_in_state,
+                    dwell_required,
                 )
 
         if new_state != prev:

@@ -201,14 +201,34 @@ class TestHysteresisTransitions:
 
 
 class TestDwellTime:
-    """The documented dwell time (min_time_in_state) and consecutive guard."""
+    """The 2B dwell gate and its legacy symmetric override."""
 
     def test_defaults_come_from_settings(self):
         c = StateClassifier()
-        assert c.min_time_in_state == settings.state_machine.min_time_in_state
         assert c.min_consecutive == StateClassifier._MIN_CONSECUTIVE
+        # 2B asymmetric defaults: escalation immediate, recovery delayed.
+        assert c.escalation_dwell_seconds == settings.state_machine.escalation_dwell_seconds
+        assert settings.state_machine.escalation_dwell_seconds == 0.0
+        assert c.recovery_dwell_seconds == settings.state_machine.recovery_dwell_seconds
+        assert settings.state_machine.recovery_dwell_seconds == 60.0
+        # The deprecated symmetric knob is still loaded for old configs.
+        assert c.min_time_in_state == settings.state_machine.min_time_in_state
 
-    def test_single_evaluation_does_not_switch_state(self):
+    def test_single_recovery_evaluation_does_not_switch_state(self):
+        """A first recovery candidate stays pending (2B: dwell + consecutive)."""
+        c = StateClassifier()
+        # Escalation applies on the first evaluation.
+        c.evaluate_transition(*_all_vs(45))
+        assert c._current_state == OrganismState.TENSION
+        # A single recovery candidate is pending, not applied.
+        state, info = c.evaluate_transition(*_all_vs(10))
+        assert state == OrganismState.TENSION
+        assert info["transition_type"] == "STABLE"
+        assert info["pending_state"] == OrganismState.HEALTHY
+        assert info["pending_count"] == 1
+
+    def test_legacy_min_time_in_state_keeps_symmetric_gate(self):
+        """Explicit legacy min_time_in_state gates escalation too (pre-2B)."""
         c = StateClassifier(min_time_in_state=60, min_consecutive=2)
         li, vo, st, le, fe, ac = _all_vs(45)
         state, info = c.evaluate_transition(li, vo, st, le, fe, ac)
@@ -216,34 +236,141 @@ class TestDwellTime:
         assert info["transition_type"] == "STABLE"
         assert info["pending_state"] == OrganismState.TENSION
         assert info["pending_count"] == 1
-
-    def test_transition_requires_two_consecutive_evaluations(self):
-        c = StateClassifier(min_time_in_state=0, min_consecutive=2)
-        li, vo, st, le, fe, ac = _all_vs(45)
-        state, _ = c.evaluate_transition(li, vo, st, le, fe, ac)
-        assert state == OrganismState.HEALTHY
-        state, info = c.evaluate_transition(li, vo, st, le, fe, ac)
-        assert state == OrganismState.TENSION
-        assert info["transition_type"] == "ESCALATION"
-
-    def test_transition_requires_dwell_time(self):
-        c = StateClassifier(min_time_in_state=60, min_consecutive=1)
-        li, vo, st, le, fe, ac = _all_vs(45)
-        # state was held for less than the required time
-        state, _ = c.evaluate_transition(li, vo, st, le, fe, ac)
-        assert state == OrganismState.HEALTHY
-        # simulate that the state was held long enough
+        # ... and applies the escalation once the dwell has elapsed.
         c._time_in_current_state = 120.0
         state, info = c.evaluate_transition(li, vo, st, le, fe, ac)
         assert state == OrganismState.TENSION
         assert info["transition_type"] == "ESCALATION"
 
-    def test_pending_state_is_reset_when_score_recovers(self):
+    def test_recovery_requires_two_consecutive_evaluations(self):
+        """min_consecutive applies to recovery; escalation is immediate."""
         c = StateClassifier(min_time_in_state=0, min_consecutive=2)
         li, vo, st, le, fe, ac = _all_vs(45)
-        c.evaluate_transition(li, vo, st, le, fe, ac)
-        healthy, _, _, _, _, _ = _all_vs(10)
-        state, info = c.evaluate_transition(healthy, healthy, healthy, healthy, healthy, healthy)
+        state, _ = c.evaluate_transition(li, vo, st, le, fe, ac)
+        assert state == OrganismState.TENSION  # escalation on the first evaluation
+        healthy = _all_vs(10)
+        state, info = c.evaluate_transition(*healthy)
+        assert state == OrganismState.TENSION  # 1/2 consecutive - not enough
+        assert info["pending_count"] == 1
+        state, info = c.evaluate_transition(*healthy)
         assert state == OrganismState.HEALTHY
+        assert info["transition_type"] == "RECOVERY"
+
+    def test_recovery_requires_dwell_time(self):
+        c = StateClassifier(min_consecutive=1)
+        c.evaluate_transition(*_all_vs(45))  # immediate escalation to TENSION
+        c.evaluate_transition(*_all_vs(65))  # immediate escalation to STRESS
+        down = _all_vs(39)
+        # the state was held for less than the required recovery dwell
+        state, _ = c.evaluate_transition(*down)
+        assert state == OrganismState.STRESS
+        # simulate that the state was held long enough
+        c._time_in_current_state = 120.0
+        state, info = c.evaluate_transition(*down)
+        assert state == OrganismState.TENSION
+        assert info["transition_type"] == "RECOVERY"
+
+    def test_pending_state_is_reset_when_candidate_returns_to_current(self):
+        """A candidate equal to the current state drops the pending recovery."""
+        c = StateClassifier()
+        c.evaluate_transition(*_all_vs(45))  # immediate escalation to TENSION
+        c.evaluate_transition(*_all_vs(65))  # immediate escalation to STRESS
+        c.evaluate_transition(*_all_vs(39))  # pending recovery (TENSION, 1)
+        # candidate back at the current state resets the pending counter
+        state, info = c.evaluate_transition(*_all_vs(65))
+        assert state == OrganismState.STRESS
         assert info["pending_state"] is None
         assert info["pending_count"] == 0
+        # a single new down candidate is not enough even with dwell elapsed
+        c._time_in_current_state = 120.0
+        state, info = c.evaluate_transition(*_all_vs(39))
+        assert state == OrganismState.STRESS
+        assert info["pending_count"] == 1
+
+
+class TestAsymmetricDwellGate:
+    """2B: escalation is immediate, recovery must be earned."""
+
+    def test_escalation_is_immediate_on_first_evaluation(self):
+        c = StateClassifier()  # defaults: escalation dwell 0, recovery 60s/2x
+        assert c._time_in_current_state == 0.0
+        state, info = c.evaluate_transition(*_all_vs(45))
+        assert state == OrganismState.TENSION
+        assert info["transition_type"] == "ESCALATION"
+        assert c._time_in_current_state == 0.0  # no dwell was required
+
+    def test_escalation_ignores_min_consecutive(self):
+        c = StateClassifier(min_consecutive=5)
+        for score, expected in [
+            (45, OrganismState.TENSION),
+            (65, OrganismState.STRESS),
+            (85, OrganismState.ACUTE_SHOCK),
+        ]:
+            state, info = c.evaluate_transition(*_all_vs(score))
+            assert state == expected
+            assert info["transition_type"] == "ESCALATION"
+
+    def test_configured_escalation_dwell_blocks_until_elapsed(self):
+        c = StateClassifier(escalation_dwell_seconds=30, min_consecutive=5)
+        state, info = c.evaluate_transition(*_all_vs(45))
+        assert state == OrganismState.HEALTHY
+        assert info["pending_state"] == OrganismState.TENSION
+        c._time_in_current_state = 31.0
+        state, info = c.evaluate_transition(*_all_vs(45))
+        assert state == OrganismState.TENSION  # a single evaluation is enough
+        assert info["transition_type"] == "ESCALATION"
+
+    def test_recovery_requires_dwell_and_two_consecutive(self):
+        c = StateClassifier()  # defaults
+        c.evaluate_transition(*_all_vs(45))  # immediate escalation to TENSION
+        c.evaluate_transition(*_all_vs(65))  # immediate escalation to STRESS
+        down = _all_vs(39)  # classify_state(STRESS, 39) -> TENSION
+        # first recovery candidate: pending (1/2), dwell not elapsed
+        state, info = c.evaluate_transition(*down)
+        assert state == OrganismState.STRESS
+        assert info["pending_state"] == OrganismState.TENSION
+        assert info["pending_count"] == 1
+        # second consecutive candidate: counter satisfied, dwell still not
+        state, info = c.evaluate_transition(*down)
+        assert state == OrganismState.STRESS
+        assert info["pending_count"] == 2
+        # dwell elapsed -> the recovery applies on the next evaluation
+        c._time_in_current_state = 120.0
+        state, info = c.evaluate_transition(*down)
+        assert state == OrganismState.TENSION
+        assert info["transition_type"] == "RECOVERY"
+
+    def test_different_down_candidate_restarts_the_counter(self):
+        c = StateClassifier()
+        c.evaluate_transition(*_all_vs(45))  # TENSION
+        c.evaluate_transition(*_all_vs(65))  # STRESS
+        c._time_in_current_state = 120.0
+        # classify_state gives STRESS a single down neighbour (TENSION), so a
+        # different down candidate is injected to exercise the restart rule.
+        c._pending_state = OrganismState.HEALTHY
+        c._pending_count = 1
+        state, info = c.evaluate_transition(*_all_vs(39))
+        assert state == OrganismState.STRESS
+        assert info["pending_state"] == OrganismState.TENSION
+        assert info["pending_count"] == 1  # restarted from 1
+
+    def test_recovery_dwell_seconds_parameter(self):
+        c = StateClassifier(recovery_dwell_seconds=5)
+        c.evaluate_transition(*_all_vs(45))  # immediate escalation to TENSION
+        healthy = _all_vs(10)
+        state, info = c.evaluate_transition(*healthy)
+        assert state == OrganismState.TENSION  # dwell 0 < 5
+        c._time_in_current_state = 6.0
+        state, info = c.evaluate_transition(*healthy)
+        assert state == OrganismState.HEALTHY
+        assert info["transition_type"] == "RECOVERY"
+
+    def test_backwards_compatible_call_without_new_parameters(self):
+        """Existing StateClassifier(...) calls keep working."""
+        c = StateClassifier()
+        state, info = c.evaluate_transition(*_all_vs(45))
+        assert state == OrganismState.TENSION  # 2B default: escalation immediate
+        legacy = StateClassifier(min_time_in_state=60, min_consecutive=2)
+        state, info = legacy.evaluate_transition(*_all_vs(45))
+        assert state == OrganismState.HEALTHY  # legacy symmetric gate honoured
+        assert info["pending_state"] == OrganismState.TENSION

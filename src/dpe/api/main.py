@@ -236,8 +236,19 @@ async def _run_background_ingestion() -> None:
     except Exception as e:
         logger.warning("live snapshot refresh failed: %s", e)
     snapshot = await _compute_vital_signs(accumulator)
-    composite, state = _classify_snapshot(snapshot)
-    _persist_history(accumulator, snapshot, composite, state)
+    # The cycle owns the dwell gate: the gated state it evaluates is the one
+    # persisted and the one the alert check sees (escalation alerts fire
+    # immediately, recovery alerts only after the recovery dwell).
+    pre_state_info = state_classifier.get_state_info()
+    composite, state = _evaluate_gated_state(snapshot)
+    _persist_history(
+        accumulator,
+        snapshot,
+        composite,
+        state,
+        previous_state=pre_state_info["current_state"],
+        time_in_previous_state=float(pre_state_info["time_in_current_state_seconds"]),
+    )
     # Record this cycle's open interest from the live snapshot so the stress
     # calculator can measure real OI change against previous cycles. The
     # (symbol, timestamp) primary key makes a repeated store idempotent.
@@ -444,7 +455,12 @@ async def _compute_vital_signs(accumulator: DataAccumulator) -> VitalSignsSnapsh
 
 
 def _classify_snapshot(snapshot: VitalSignsSnapshot) -> tuple[float, OrganismState]:
-    """Return the weighted composite score and the classified organism state."""
+    """Return the weighted composite score and the classified organism state.
+
+    Direct classification only: this never advances the dwell gate. It backs
+    the REST early-warning paths (/vital_signs alert check and the /state
+    fallback before the first background cycle).
+    """
     composite = state_classifier.calculate_composite_score(
         snapshot.liquidity,
         snapshot.volatility,
@@ -457,33 +473,24 @@ def _classify_snapshot(snapshot: VitalSignsSnapshot) -> tuple[float, OrganismSta
     return float(composite), state
 
 
-def _sync_classifier_state(state: OrganismState, timestamp_ms: float) -> None:
-    """Keep the classifier in sync with the state that was just persisted."""
-    prev_state = (
-        state_classifier._current_state.value
-        if hasattr(state_classifier._current_state, "value")
-        else str(state_classifier._current_state)
+def _evaluate_gated_state(snapshot: VitalSignsSnapshot) -> tuple[float, OrganismState]:
+    """Run one gated evaluation through the state machine.
+
+    This is the only path that advances the dwell gate (escalation immediate,
+    recovery behind recovery_dwell_seconds + min_consecutive). The returned
+    composite is the exact one evaluate_transition computed, so the value
+    persisted by _persist_history and the value the alert check sees are the
+    same.
+    """
+    state, info = state_classifier.evaluate_transition(
+        snapshot.liquidity,
+        snapshot.volatility,
+        snapshot.stress,
+        snapshot.leverage,
+        snapshot.fear,
+        snapshot.activity,
     )
-    if prev_state != state.value:
-        try:
-            state_classifier._current_state = state
-            state_classifier._time_in_current_state = 0.0
-            state_classifier._last_ts = float(timestamp_ms)
-        except Exception:
-            pass
-    else:
-        try:
-            # advance time_in_state approximation
-            elapsed = (
-                (float(timestamp_ms) - float(state_classifier._last_ts)) / 1000.0
-                if getattr(state_classifier, "_last_ts", None)
-                else 0
-            )
-            if 0 < elapsed < 3600:
-                state_classifier._time_in_current_state += elapsed
-            state_classifier._last_ts = float(timestamp_ms)
-        except Exception:
-            pass
+    return float(info["composite_score"]), state
 
 
 def _persist_history(
@@ -491,12 +498,19 @@ def _persist_history(
     snapshot: VitalSignsSnapshot,
     composite: float,
     state: OrganismState,
+    previous_state: OrganismState | None = None,
+    time_in_previous_state: float | None = None,
 ) -> None:
     """Persist one sample of vital signs and the matching state transition.
 
     This is the single writer of `vital_signs_history` and `state_history`.
     Both tables use the millisecond timestamp as primary key, so storing the
     same sample twice is idempotent.
+
+    `previous_state` / `time_in_previous_state` describe the classifier state
+    before the cycle's gated evaluation (the classifier already holds the new
+    state by the time this runs). Direct callers may omit them; the current
+    classifier state is used as a fallback.
     """
     timestamp = int(snapshot.timestamp)
     snap_dict = {
@@ -517,14 +531,13 @@ def _persist_history(
     except Exception as e:
         logger.warning("store_vital_signs failed: %s", e)
 
-    prev_state = (
-        state_classifier._current_state.value
-        if hasattr(state_classifier._current_state, "value")
-        else str(state_classifier._current_state)
-    )
+    current = previous_state if previous_state is not None else state_classifier._current_state
+    prev_state = current.value if hasattr(current, "value") else str(current)
     try:
-        t_in_state = float(
-            state_classifier.get_state_info().get("time_in_current_state_seconds", 0)
+        t_in_state = (
+            float(time_in_previous_state)
+            if time_in_previous_state is not None
+            else float(state_classifier.get_state_info().get("time_in_current_state_seconds", 0))
         )
     except Exception:
         t_in_state = 0.0
@@ -538,8 +551,6 @@ def _persist_history(
         )
     except Exception as e:
         logger.warning("store_state_transition failed: %s", e)
-
-    _sync_classifier_state(state, timestamp)
 
 
 @asynccontextmanager
@@ -751,8 +762,11 @@ async def get_state(
 ) -> StateResponse:
     """Get current organism state classification.
 
-    The state transitions are recorded by the background ingestion cycle, this
-    endpoint only reports the current classification.
+    Serves the gated state the background ingestion cycle evaluated and
+    persisted — the same state the history tables hold. The dwell gate only
+    moves inside the cycle: polling this endpoint never advances it. Before
+    the first cycle there is no gated sample yet, so the endpoint falls back
+    to the direct classification (also without advancing the gate).
     """
     global last_vital_signs
 
@@ -764,22 +778,27 @@ async def get_state(
     if snapshot is None:
         raise HTTPException(status_code=503, detail="vital signs are not available yet")
 
-    # Calculate composite score and classify state
-    composite, new_state = _classify_snapshot(snapshot)
-
-    # Get state info
     state_info = state_classifier.get_state_info()
+    state: OrganismState
+    if last_state_check:
+        # The background cycle owns the gate: report the gated state the
+        # history tables hold, not a fresh direct candidate.
+        state = state_info["current_state"]
+        composite = float(state_info["composite_score"])
+    else:
+        # No gated sample yet: direct classification, gate untouched.
+        composite, state = _classify_snapshot(snapshot)
 
     # Integrate AlertManager: evaluate and dispatch async without blocking
     try:
-        alerts = alert_manager.check(new_state, composite, snapshot)
+        alerts = alert_manager.check(state, composite, snapshot)
         for _alert in alerts:
             asyncio.create_task(alert_manager.dispatch(_alert))
     except Exception as e:
         logger.warning("alert check failed in get_state: %s", e)
 
     return StateResponse(
-        state=new_state,
+        state=state,
         composite_score=composite,
         time_in_state=state_info["time_in_current_state_seconds"],
         timestamp=datetime.now().timestamp() * 1000,

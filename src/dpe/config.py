@@ -197,7 +197,15 @@ class StateMachineConfig(BaseModel):
     stress_to_tension: float = 40.0
     tension_to_healthy: float = 20.0
     # Minimum time in state before transition (seconds)
+    # Deprecated since the asymmetric dwell gate (2B): kept so existing
+    # configs keep loading. An explicitly passed StateClassifier(
+    # min_time_in_state=...) still applies it to both directions.
     min_time_in_state: float = 60.0
+    # Asymmetric dwell gate (2B): escalation applies on the first evaluation
+    # (0 = immediate, no consecutive requirement); recovery additionally
+    # requires this dwell in the current state.
+    escalation_dwell_seconds: float = 0.0
+    recovery_dwell_seconds: float = 60.0
 
 
 class AlertsConfig(BaseModel):

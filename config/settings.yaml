@@ -67,7 +67,13 @@ state_machine:
   stress_to_tension: 40
   tension_to_healthy: 20
   # Minimum time (seconds) the current state must be held before any transition
+  # Deprecated since the asymmetric dwell gate (2B); kept for old configs.
   min_time_in_state: 60
+  # Asymmetric dwell gate (2B): escalation applies on the first evaluation
+  # (0 = immediate); recovery requires this dwell AND 2 consecutive
+  # evaluations with the same lower candidate.
+  escalation_dwell_seconds: 0
+  recovery_dwell_seconds: 60
 
 alerts:
   min_interval_seconds: 300

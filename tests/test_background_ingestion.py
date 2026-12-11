@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 import dpe.api.main as api_main
 from dpe.api.main import app, get_accumulator
 from dpe.ingestion.accumulator import DataAccumulator
+from dpe.models import OrganismState
 from dpe.state_machine.classifier import StateClassifier
 
 _STATES = {"HEALTHY", "TENSION", "STRESS", "ACUTE_SHOCK"}
@@ -262,3 +263,95 @@ async def test_background_alert_failure_does_not_break_cycle(acc, monkeypatch):
 
     assert len(acc.get_vital_signs_history(hours=1)) == 1
     assert len(acc.get_state_history(hours=1)) == 1
+
+
+class _NoAlerts:
+    """Alert manager stand-in that never fires (records check calls)."""
+
+    def __init__(self) -> None:
+        self.check_calls: list[tuple] = []
+
+    def check(self, state, composite, snapshot):
+        self.check_calls.append((state, composite, snapshot))
+        return []
+
+    async def dispatch(self, alert):
+        return alert
+
+
+async def test_state_endpoint_serves_the_gated_history_state(acc, monkeypatch):
+    """GET /state reports the gated state from the cycle/history, not the
+    direct classification of the same snapshot."""
+
+    async def _no_background() -> None:
+        return None
+
+    fake_alerts = _NoAlerts()
+    monkeypatch.setattr(api_main, "alert_manager", fake_alerts)
+    monkeypatch.setattr(api_main, "_background_ingestion_loop", _no_background)
+    monkeypatch.setattr(api_main, "_resolve_accumulator", lambda: acc)
+
+    # Simulate a previously gated STRESS: the fresh sample classifies directly
+    # one level lower, but the recovery is gated (dwell + consecutive), so the
+    # cycle keeps STRESS and persists it.
+    api_main.state_classifier._current_state = OrganismState.STRESS
+    await api_main._run_background_ingestion()
+
+    persisted = acc.get_vital_signs_history(hours=1)[0]
+    _composite, direct_state = api_main._classify_snapshot(api_main.last_vital_signs)
+    assert direct_state.value != persisted["overall_state"]  # sanity: paths differ
+
+    app.dependency_overrides[get_accumulator] = lambda: acc
+    try:
+        with TestClient(app) as client:
+            resp = client.get("/state")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert resp.status_code == 200
+    assert resp.json()["state"] == persisted["overall_state"]
+    assert resp.json()["composite_score"] == pytest.approx(persisted["composite_score"])
+    # The alert check on /state saw the same gated state as the cycle did.
+    assert {call[0].value for call in fake_alerts.check_calls} == {persisted["overall_state"]}
+
+
+async def test_rest_polling_does_not_advance_the_recovery_gate(acc, monkeypatch):
+    """Only the background cycle moves the dwell counters; REST polling is
+    read-only and must not let a recovery slip through."""
+
+    async def _no_background() -> None:
+        return None
+
+    monkeypatch.setattr(api_main, "alert_manager", _NoAlerts())
+    monkeypatch.setattr(api_main, "_background_ingestion_loop", _no_background)
+    monkeypatch.setattr(api_main, "_resolve_accumulator", lambda: acc)
+
+    api_main.state_classifier._current_state = OrganismState.STRESS
+    await api_main._run_background_ingestion()  # gated STRESS, recovery pending 1/2
+    assert api_main.state_classifier._pending_count == 1
+
+    app.dependency_overrides[get_accumulator] = lambda: acc
+    try:
+        with TestClient(app) as client:
+            for _ in range(5):
+                state_resp = client.get("/state")
+                assert state_resp.status_code == 200
+                assert state_resp.json()["state"] == "STRESS"
+                assert client.get("/vital_signs").status_code == 200
+    finally:
+        app.dependency_overrides.clear()
+
+    # REST polling left the gate untouched: the recovery is still pending and
+    # the dwell clock was not advanced by the requests.
+    assert api_main.state_classifier._pending_count == 1
+    assert api_main.state_classifier.get_state_info()["time_in_current_state_seconds"] < 60
+
+    # The next cycle alone still cannot recover (dwell not elapsed).
+    await api_main._run_background_ingestion()
+    # get_vital_signs_history returns the newest sample first.
+    assert acc.get_vital_signs_history(hours=1)[0]["overall_state"] == "STRESS"
+
+    # Once the state was held long enough, the cycle applies the recovery.
+    api_main.state_classifier._time_in_current_state = 120.0
+    await api_main._run_background_ingestion()
+    assert acc.get_vital_signs_history(hours=1)[0]["overall_state"] == "TENSION"
