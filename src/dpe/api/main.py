@@ -34,6 +34,7 @@ from dpe.models import (
     CausalGraphSnapshot,
     NarrativeOutput,
     OrganismState,
+    VitalSignName,
     VitalSignsSnapshot,
 )
 from dpe.state_machine.classifier import StateClassifier
@@ -215,17 +216,309 @@ async def _fetch_live_snapshot_cached(symbol: str = "BTCUSDT") -> dict[str, Any]
         return data
 
 
+# ── Background ingestion cycle ───────────────────────────────────────────────
+#
+# The cycle owns the history: it computes one sample, writes it to
+# `vital_signs_history` / `state_history` and keeps the live snapshot warm.
+# It runs without any external HTTP request, so a public instance keeps
+# accumulating data even when nobody polls the API.
+
+
+async def _run_background_ingestion() -> None:
+    """Compute one sample and persist it in the history tables."""
+    global last_vital_signs, last_state_check
+
+    accumulator = _resolve_accumulator()
+    try:
+        # Keep the live snapshot warm (the cache TTL expires between cycles).
+        await _fetch_live_snapshot_cached()
+    except Exception as e:
+        logger.warning("live snapshot refresh failed: %s", e)
+    snapshot = await _compute_vital_signs(accumulator)
+    composite, state = _classify_snapshot(snapshot)
+    _persist_history(accumulator, snapshot, composite, state)
+    last_vital_signs = snapshot
+    last_state_check = float(snapshot.timestamp)
+    logger.info(
+        "background ingestion stored %s (composite %.1f) at %d",
+        state.value,
+        composite,
+        int(snapshot.timestamp),
+    )
+
+
+async def _sleep(seconds: float) -> None:
+    """Sleep seam - the tests replace it to control the background cadence."""
+    await asyncio.sleep(seconds)
+
+
 async def _background_ingestion_loop() -> None:
-    """Periodically refresh the cached live Binance snapshot."""
+    """Periodically refresh the cached live Binance snapshot and persist history."""
+    interval = max(5.0, float(settings.vital_signs.update_interval))
     while True:
         try:
-            await _fetch_live_snapshot_cached()
-            await asyncio.sleep(15)
+            await _run_background_ingestion()
+            await _sleep(interval)
         except asyncio.CancelledError:
             break
         except Exception as e:
             logger.warning(f"background ingestion error: {e}")
-            await asyncio.sleep(5)
+            await _sleep(5)
+
+
+# ── Vital signs computation (shared by the background cycle and the API) ────
+
+
+async def _compute_vital_signs(accumulator: DataAccumulator) -> VitalSignsSnapshot:
+    """Compute the current vital signs from the market data.
+
+    The background cycle and the REST endpoints share this function, so the
+    values written to the history tables and the values served by the API come
+    from exactly the same calculation.
+    """
+    # Get recent liquidations and OI from accumulator
+    liquidations = accumulator.get_liquidations_recent("btcusdt", minutes=5)
+    recent_klines = accumulator.get_recent_klines("btcusdt", "1m", hours=1)
+
+    # REAL MODE: if DB empty, fetch live Binance snapshot (no mocks)
+    live_snapshot: dict[str, Any] = {}
+    if not recent_klines or len(recent_klines) < 5:
+        try:
+            live_snapshot = await _fetch_live_snapshot_cached()
+            if live_snapshot.get("klines"):
+                recent_klines = live_snapshot["klines"]
+                logger.info(f"Real mode: using live klines {len(recent_klines)} candles BTCUSDT")
+        except Exception as e:
+            logger.warning(f"live fetch fallback failed: {e}")
+
+    # Defensive calculation - each vital sign falls back to 50 on error
+
+    def _fallback(name: VitalSignName) -> VitalSign:
+        return VitalSign(
+            name=name,
+            score=50,
+            label="Neutral",
+            components={},
+            metadata={"fallback": True},
+            calculated_at=datetime.now().timestamp() * 1000,
+        )
+
+    try:
+        # Build OrderBookSnapshot from live depth if available (real order book)
+        order_book = None
+        if live_snapshot.get("depth"):
+            try:
+                from dpe.models import OrderBookLevel, OrderBookSnapshot
+
+                d = live_snapshot["depth"]
+                bids = [
+                    OrderBookLevel(price=float(p), quantity=float(q))
+                    for p, q in d.get("bids", [])[:20]
+                ]
+                asks = [
+                    OrderBookLevel(price=float(p), quantity=float(q))
+                    for p, q in d.get("asks", [])[:20]
+                ]
+                order_book = OrderBookSnapshot(
+                    symbol="BTCUSDT",
+                    bids=bids,
+                    asks=asks,
+                    timestamp=datetime.now().timestamp() * 1000,
+                )
+            except Exception as e:
+                logger.debug(f"order book build failed: {e}")
+        liquidity = calculate_liquidity_vital_sign(
+            order_book_snapshot=order_book,
+            recent_trades=liquidations,
+        )
+    except Exception as e:
+        logger.warning(f"liquidity calc failed: {e}")
+        liquidity = _fallback(VitalSignName.LIQUIDITY)
+
+    try:
+        volatility = calculate_volatility_vital_sign(
+            klines_1m=recent_klines if recent_klines else None,
+        )
+    except Exception as e:
+        logger.warning(f"volatility calc failed: {e}")
+        volatility = _fallback(VitalSignName.VOLATILITY)
+
+    try:
+        # Open interest change: real current OI vs. the previous stored value.
+        # Without a previous measurement no change is reported (no fabricated data).
+        oi_current = live_snapshot.get("open_interest")
+        recent_oi = None
+        if oi_current:
+            try:
+                oi_history = accumulator.get_open_interest_history("btcusdt", hours=1)
+            except Exception as e:
+                logger.debug(f"open interest history unavailable: {e}")
+                oi_history = []
+            if len(oi_history) >= 2:
+                recent_oi = {
+                    "total_oi": float(oi_current),
+                    "previous_oi": float(oi_history[1]["open_interest"]),
+                }
+        stress = calculate_stress_vital_sign(
+            accumulator=accumulator,
+            recent_liquidations=liquidations,
+            recent_open_interest=recent_oi,
+        )
+    except Exception as e:
+        logger.warning(f"stress calc failed: {e}")
+        stress = _fallback(VitalSignName.STRESS)
+
+    try:
+        fear = calculate_fear_vital_sign(fear_greed_index=live_snapshot.get("fear_greed"))
+    except Exception as e:
+        logger.warning(f"fear calc failed: {e}")
+        fear = _fallback(VitalSignName.FEAR)
+
+    try:
+        activity = calculate_activity_vital_sign(
+            recent_trades=liquidations,
+            recent_klines=recent_klines,
+            accumulator=accumulator,
+            ticker=live_snapshot.get("ticker"),
+        )
+    except Exception as e:
+        logger.warning(f"activity calc failed: {e}")
+        activity = _fallback(VitalSignName.ACTIVITY)
+
+    # Leverage: real via funding_rate + long/short imbalance, fallback 50
+    try:
+        funding = live_snapshot.get("funding_rate")
+        lsr = live_snapshot.get("long_short_ratio")
+        if funding is not None or lsr is not None:
+            leverage = calculate_leverage_vital_sign(funding_rate=funding, long_short_ratio=lsr)
+        else:
+            leverage = VitalSign(
+                name=VitalSignName.LEVERAGE,
+                score=50,
+                label="Neutral",
+                components={},
+                metadata={"note": "placeholder - funding rate integration pending"},
+                calculated_at=datetime.now().timestamp() * 1000,
+            )
+    except Exception as e:
+        logger.warning(f"leverage calc failed: {e}")
+        leverage = VitalSign(
+            name=VitalSignName.LEVERAGE,
+            score=50,
+            label="Neutral",
+            components={},
+            metadata={"note": "placeholder - funding rate integration pending"},
+            calculated_at=datetime.now().timestamp() * 1000,
+        )
+
+    return VitalSignsSnapshot(
+        liquidity=liquidity,
+        volatility=volatility,
+        stress=stress,
+        leverage=leverage,
+        fear=fear,
+        activity=activity,
+        timestamp=datetime.now().timestamp() * 1000,
+    )
+
+
+def _classify_snapshot(snapshot: VitalSignsSnapshot) -> tuple[float, OrganismState]:
+    """Return the weighted composite score and the classified organism state."""
+    composite = state_classifier.calculate_composite_score(
+        snapshot.liquidity,
+        snapshot.volatility,
+        snapshot.stress,
+        snapshot.leverage,
+        snapshot.fear,
+        snapshot.activity,
+    )
+    state = state_classifier.classify_state(composite)
+    return float(composite), state
+
+
+def _sync_classifier_state(state: OrganismState, timestamp_ms: float) -> None:
+    """Keep the classifier in sync with the state that was just persisted."""
+    prev_state = (
+        state_classifier._current_state.value
+        if hasattr(state_classifier._current_state, "value")
+        else str(state_classifier._current_state)
+    )
+    if prev_state != state.value:
+        try:
+            state_classifier._current_state = state
+            state_classifier._time_in_current_state = 0.0
+            state_classifier._last_ts = float(timestamp_ms)
+        except Exception:
+            pass
+    else:
+        try:
+            # advance time_in_state approximation
+            elapsed = (
+                (float(timestamp_ms) - float(state_classifier._last_ts)) / 1000.0
+                if getattr(state_classifier, "_last_ts", None)
+                else 0
+            )
+            if 0 < elapsed < 3600:
+                state_classifier._time_in_current_state += elapsed
+            state_classifier._last_ts = float(timestamp_ms)
+        except Exception:
+            pass
+
+
+def _persist_history(
+    accumulator: DataAccumulator,
+    snapshot: VitalSignsSnapshot,
+    composite: float,
+    state: OrganismState,
+) -> None:
+    """Persist one sample of vital signs and the matching state transition.
+
+    This is the single writer of `vital_signs_history` and `state_history`.
+    Both tables use the millisecond timestamp as primary key, so storing the
+    same sample twice is idempotent.
+    """
+    timestamp = int(snapshot.timestamp)
+    snap_dict = {
+        "liquidity": {"score": float(snapshot.liquidity.score)},
+        "volatility": {"score": float(snapshot.volatility.score)},
+        "stress": {"score": float(snapshot.stress.score)},
+        "leverage": {"score": float(snapshot.leverage.score)},
+        "fear": {"score": float(snapshot.fear.score)},
+        "activity": {"score": float(snapshot.activity.score)},
+    }
+    try:
+        accumulator.store_vital_signs(
+            timestamp=timestamp,
+            snapshot=snap_dict,
+            composite_score=float(composite),
+            overall_state=state.value,
+        )
+    except Exception as e:
+        logger.warning("store_vital_signs failed: %s", e)
+
+    prev_state = (
+        state_classifier._current_state.value
+        if hasattr(state_classifier._current_state, "value")
+        else str(state_classifier._current_state)
+    )
+    try:
+        t_in_state = float(
+            state_classifier.get_state_info().get("time_in_current_state_seconds", 0)
+        )
+    except Exception:
+        t_in_state = 0.0
+    try:
+        accumulator.store_state_transition(
+            timestamp=timestamp,
+            previous_state=prev_state,
+            new_state=state.value,
+            composite_score=float(composite),
+            time_in_state=t_in_state,
+        )
+    except Exception as e:
+        logger.warning("store_state_transition failed: %s", e)
+
+    _sync_classifier_state(state, timestamp)
 
 
 @asynccontextmanager
@@ -282,6 +575,21 @@ def get_accumulator() -> DataAccumulator:
     if _accumulator is None:
         _accumulator = DataAccumulator(db_path=settings.db_path)
     return _accumulator
+
+
+def _resolve_accumulator() -> DataAccumulator:
+    """Return the accumulator used by the background cycle.
+
+    FastAPI dependency overrides are honoured, so a test (or an embedding
+    application) can redirect the background writes to its own database
+    instead of the production one.
+    """
+    override = app.dependency_overrides.get(get_accumulator)
+    if override is not None:
+        candidate = override()
+        if isinstance(candidate, DataAccumulator):
+            return candidate
+    return get_accumulator()
 
 
 def _close_accumulator() -> None:
@@ -386,240 +694,20 @@ last_state_check: float = 0
 async def get_vital_signs(
     accumulator: DataAccumulator = Depends(get_accumulator),
 ) -> VitalSignsResponse:
-    """Get current vital signs for all monitored symbols."""
+    """Get current vital signs for all monitored symbols.
+
+    The history tables are written by the background ingestion cycle, this
+    endpoint only serves the current values.
+    """
     global last_vital_signs
 
-    # Calculate vital signs from recent data
-    # For MVP, use the calculators with placeholder data
-    # In production, this would use actual market data from the accumulator
-
-    # Get recent liquidations and OI from accumulator
-    liquidations = accumulator.get_liquidations_recent("btcusdt", minutes=5)
-    recent_klines = accumulator.get_recent_klines("btcusdt", "1m", hours=1)
-
-    # REAL MODE: if DB empty, fetch live Binance snapshot (no mocks)
-    live_snapshot: dict[str, Any] = {}
-    if not recent_klines or len(recent_klines) < 5:
-        try:
-            live_snapshot = await _fetch_live_snapshot_cached()
-            if live_snapshot.get("klines"):
-                recent_klines = live_snapshot["klines"]
-                logger.info(f"Real mode: using live klines {len(recent_klines)} candles BTCUSDT")
-            if live_snapshot.get("depth"):
-                # Keep depth for liquidity below
-                pass
-        except Exception as e:
-            logger.warning(f"live fetch fallback failed: {e}")
-
-    # Defensive calculation - each vital sign falls back to 50 on error
-    from dpe.models import VitalSignName
-
-    def _fallback(name: VitalSignName) -> VitalSign:
-        return VitalSign(
-            name=name,
-            score=50,
-            label="Neutral",
-            components={},
-            metadata={"fallback": True},
-            calculated_at=datetime.now().timestamp() * 1000,
-        )
-
-    try:
-        # Build OrderBookSnapshot from live depth if available (real order book)
-        order_book = None
-        if live_snapshot.get("depth"):
-            try:
-                from dpe.models import OrderBookLevel, OrderBookSnapshot
-
-                d = live_snapshot["depth"]
-                bids = [
-                    OrderBookLevel(price=float(p), quantity=float(q))
-                    for p, q in d.get("bids", [])[:20]
-                ]
-                asks = [
-                    OrderBookLevel(price=float(p), quantity=float(q))
-                    for p, q in d.get("asks", [])[:20]
-                ]
-                order_book = OrderBookSnapshot(
-                    symbol="BTCUSDT",
-                    bids=bids,
-                    asks=asks,
-                    timestamp=datetime.now().timestamp() * 1000,
-                )
-            except Exception as e:
-                logger.debug(f"order book build failed: {e}")
-        liquidity = calculate_liquidity_vital_sign(
-            order_book_snapshot=order_book,
-            recent_trades=liquidations,
-        )
-    except Exception as e:
-        logger.warning(f"liquidity calc failed: {e}")
-        liquidity = _fallback(VitalSignName.LIQUIDITY)
-
-    try:
-        volatility = calculate_volatility_vital_sign(
-            klines_1m=recent_klines if recent_klines else None,
-        )
-    except Exception as e:
-        logger.warning(f"volatility calc failed: {e}")
-        volatility = _fallback(VitalSignName.VOLATILITY)
-
-    try:
-        # Open interest change: real current OI vs. the previous stored value.
-        # Without a previous measurement no change is reported (no fabricated data).
-        oi_current = live_snapshot.get("open_interest")
-        recent_oi = None
-        if oi_current:
-            try:
-                oi_history = accumulator.get_open_interest_history("btcusdt", hours=1)
-            except Exception as e:
-                logger.debug(f"open interest history unavailable: {e}")
-                oi_history = []
-            if len(oi_history) >= 2:
-                recent_oi = {
-                    "total_oi": float(oi_current),
-                    "previous_oi": float(oi_history[1]["open_interest"]),
-                }
-        stress = calculate_stress_vital_sign(
-            accumulator=accumulator,
-            recent_liquidations=liquidations,
-            recent_open_interest=recent_oi,
-        )
-    except Exception as e:
-        logger.warning(f"stress calc failed: {e}")
-        stress = _fallback(VitalSignName.STRESS)
-
-    try:
-        fear = calculate_fear_vital_sign(fear_greed_index=live_snapshot.get("fear_greed"))
-    except Exception as e:
-        logger.warning(f"fear calc failed: {e}")
-        fear = _fallback(VitalSignName.FEAR)
-
-    try:
-        activity = calculate_activity_vital_sign(
-            recent_trades=liquidations,
-            recent_klines=recent_klines,
-            accumulator=accumulator,
-            ticker=live_snapshot.get("ticker"),
-        )
-    except Exception as e:
-        logger.warning(f"activity calc failed: {e}")
-        activity = _fallback(VitalSignName.ACTIVITY)
-
-    from dpe.models import VitalSignName
-
-    # Leverage: real via funding_rate + long/short imbalance, fallback 50
-    try:
-        funding = live_snapshot.get("funding_rate")
-        lsr = live_snapshot.get("long_short_ratio")
-        if funding is not None or lsr is not None:
-            leverage = calculate_leverage_vital_sign(funding_rate=funding, long_short_ratio=lsr)
-        else:
-            leverage = VitalSign(
-                name=VitalSignName.LEVERAGE,
-                score=50,
-                label="Neutral",
-                components={},
-                metadata={"note": "placeholder - funding rate integration pending"},
-                calculated_at=datetime.now().timestamp() * 1000,
-            )
-    except Exception as e:
-        logger.warning(f"leverage calc failed: {e}")
-        leverage = VitalSign(
-            name=VitalSignName.LEVERAGE,
-            score=50,
-            label="Neutral",
-            components={},
-            metadata={"note": "placeholder - funding rate integration pending"},
-            calculated_at=datetime.now().timestamp() * 1000,
-        )
-
-    # Create snapshot
-    snapshot = VitalSignsSnapshot(
-        liquidity=liquidity,
-        volatility=volatility,
-        stress=stress,
-        leverage=leverage,
-        fear=fear,
-        activity=activity,
-        timestamp=datetime.now().timestamp() * 1000,
-    )
-
+    snapshot = await _compute_vital_signs(accumulator)
     last_vital_signs = snapshot
 
     # Integrate AlertManager: evaluate rules without blocking response
     try:
-        composite_for_alert = state_classifier.calculate_composite_score(
-            snapshot.liquidity,
-            snapshot.volatility,
-            snapshot.stress,
-            snapshot.leverage,
-            snapshot.fear,
-            snapshot.activity,
-        )
-        state_for_alert = state_classifier.classify_state(composite_for_alert)
-        # ── Persist history (do not break response on storage failure) ──
-        try:
-            snap_dict = {
-                "liquidity": {"score": float(snapshot.liquidity.score)},
-                "volatility": {"score": float(snapshot.volatility.score)},
-                "stress": {"score": float(snapshot.stress.score)},
-                "leverage": {"score": float(snapshot.leverage.score)},
-                "fear": {"score": float(snapshot.fear.score)},
-                "activity": {"score": float(snapshot.activity.score)},
-            }
-            accumulator.store_vital_signs(
-                timestamp=int(snapshot.timestamp),
-                snapshot=snap_dict,
-                composite_score=float(composite_for_alert),
-                overall_state=state_for_alert.value,
-            )
-        except Exception as e:
-            logger.warning("store_vital_signs failed: %s", e)
-        try:
-            prev_state = (
-                state_classifier._current_state.value
-                if hasattr(state_classifier._current_state, "value")
-                else str(state_classifier._current_state)
-            )
-            new_state = state_for_alert.value
-            try:
-                t_in_state = float(
-                    state_classifier.get_state_info().get("time_in_current_state_seconds", 0)
-                )
-            except Exception:
-                t_in_state = 0.0
-            accumulator.store_state_transition(
-                timestamp=int(snapshot.timestamp),
-                previous_state=prev_state,
-                new_state=new_state,
-                composite_score=float(composite_for_alert),
-                time_in_state=t_in_state,
-            )
-            # Keep classifier in sync with persisted state for correct previous_state next time
-            if prev_state != new_state:
-                try:
-                    state_classifier._current_state = state_for_alert
-                    state_classifier._time_in_current_state = 0.0
-                    state_classifier._last_ts = float(snapshot.timestamp)
-                except Exception:
-                    pass
-            else:
-                try:
-                    # advance time_in_state approximation
-                    elapsed = (
-                        (float(snapshot.timestamp) - float(state_classifier._last_ts)) / 1000.0
-                        if getattr(state_classifier, "_last_ts", None)
-                        else 0
-                    )
-                    if 0 < elapsed < 3600:
-                        state_classifier._time_in_current_state += elapsed
-                    state_classifier._last_ts = float(snapshot.timestamp)
-                except Exception:
-                    pass
-        except Exception as e:
-            logger.warning("store_state_transition failed in get_vital_signs: %s", e)
-        alerts = alert_manager.check(state_for_alert, composite_for_alert, snapshot)
+        composite, state = _classify_snapshot(snapshot)
+        alerts = alert_manager.check(state, composite, snapshot)
         for _alert in alerts:
             asyncio.create_task(alert_manager.dispatch(_alert))
     except Exception as e:
@@ -640,7 +728,11 @@ async def get_vital_signs(
 async def get_state(
     accumulator: DataAccumulator = Depends(get_accumulator),
 ) -> StateResponse:
-    """Get current organism state classification."""
+    """Get current organism state classification.
+
+    The state transitions are recorded by the background ingestion cycle, this
+    endpoint only reports the current classification.
+    """
     global last_vital_signs
 
     snapshot = last_vital_signs
@@ -652,16 +744,7 @@ async def get_state(
         raise HTTPException(status_code=503, detail="vital signs are not available yet")
 
     # Calculate composite score and classify state
-    composite = state_classifier.calculate_composite_score(
-        snapshot.liquidity,
-        snapshot.volatility,
-        snapshot.stress,
-        snapshot.leverage,
-        snapshot.fear,
-        snapshot.activity,
-    )
-
-    new_state = state_classifier.classify_state(composite)
+    composite, new_state = _classify_snapshot(snapshot)
 
     # Get state info
     state_info = state_classifier.get_state_info()
@@ -673,34 +756,6 @@ async def get_state(
             asyncio.create_task(alert_manager.dispatch(_alert))
     except Exception as e:
         logger.warning("alert check failed in get_state: %s", e)
-
-    # ── Persist state transition if get_state is called directly ──
-    try:
-        prev_state = (
-            state_classifier._current_state.value
-            if hasattr(state_classifier._current_state, "value")
-            else str(state_classifier._current_state)
-        )
-        new_state_val = new_state.value if hasattr(new_state, "value") else str(new_state)
-        t_in_state = float(state_info.get("time_in_current_state_seconds", 0))
-        ts_int = int(datetime.now().timestamp() * 1000)
-        # Avoid duplicate timestamp collision if get_vital_signs already stored same ms: offset by 1
-        accumulator.store_state_transition(
-            timestamp=ts_int,
-            previous_state=prev_state,
-            new_state=new_state_val,
-            composite_score=float(composite),
-            time_in_state=t_in_state,
-        )
-        if prev_state != new_state_val:
-            try:
-                state_classifier._current_state = new_state
-                state_classifier._time_in_current_state = 0.0
-                state_classifier._last_ts = float(ts_int)
-            except Exception:
-                pass
-    except Exception as e:
-        logger.warning("store_state_transition failed in get_state: %s", e)
 
     return StateResponse(
         state=new_state,
@@ -749,6 +804,8 @@ async def health_check() -> HealthResponse:
     return HealthResponse(
         ws_connected=ws_manager._public_connection is not None,
         symbols_monitored=len(settings.vital_signs.symbols),
+        last_vital_signs_update=(last_vital_signs.timestamp if last_vital_signs else None),
+        last_state_check=(last_state_check or None),
     )
 
 
