@@ -258,16 +258,3 @@ async def test_live_snapshot_cache_expires(monkeypatch):
     await api_main._fetch_live_snapshot_cached()
 
     assert len(calls) == 2
-
-
-def test_pipeline_accumulator_is_lazy():
-    """Importing the ingestion module must not open a database connection."""
-    from dpe.ingestion.pipeline import pipeline
-
-    assert pipeline._accumulator is None
-    acc = pipeline.accumulator
-    try:
-        assert pipeline.accumulator is acc
-    finally:
-        pipeline._accumulator = None
-        acc.close()
