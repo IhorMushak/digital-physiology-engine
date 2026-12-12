@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Підтримати Digital Physiology Engine: Ko-fi та BTC, прозорий бюджет і чесні дисклеймери.">
+    <title>Підтримати проєкт — Digital Physiology Engine</title>
+    <script>
+        // Apply the persisted language before the first paint so EN users never
+        // see a flash of the default uk UI. The 'lang' key is shared with the
+        // main dashboard.
+        (function () {
+            try {
+                var l = localStorage.getItem('lang');
+                if (l !== 'uk' && l !== 'en') l = 'uk';
+                document.documentElement.setAttribute('lang', l);
+            } catch (e) { /* storage unavailable - keep the default */ }
+        })();
+    </script>
+    <style>
+        /* ============================================================
+           Digital Physiology Engine — support page
+           Standalone dark sci-fi theme. No external assets: system
+           font stack only (Inter when locally installed), inline CSS,
+           zero CDN / webfont / tracking requests.
+           ============================================================ */
+        :root {
+            --bg: #0a0a0f;
+            --surface: #12121a;
+            --surface-2: #1a1a2e;
+            --text: #e8e8f0;
+            --dim: #8888aa;
+            --accent: #d4af37;
+            --accent-hover: #e6c860;
+            --ok: #00d26a;
+            --border: #26263a;
+            --radius: 16px;
+            --radius-sm: 10px;
+            --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto,
+                    "Helvetica Neue", Arial, sans-serif;
+            --mono: ui-monospace, SFMono-Regular, Menlo, Consolas,
+                    "Liberation Mono", monospace;
+        }
+
+        * { box-sizing: border-box; }
+        [hidden] { display: none !important; }
+
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--text);
+            font: 16px/1.6 var(--font);
+        }
+        a { color: var(--accent); }
+        :focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 2px;
+            border-radius: 4px;
+        }
+
+        .site-header {
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+        }
+        .nav {
+            max-width: 760px; margin: 0 auto; padding: 14px 20px;
+            display: flex; justify-content: space-between; align-items: center; gap: 12px;
+        }
+        .brand { color: var(--text); text-decoration: none; font-weight: 700; letter-spacing: .4px; }
+        .brand:hover { color: var(--accent); }
+        .lang-select {
+            background: var(--surface-2); color: var(--text);
+            border: 1px solid var(--border); border-radius: var(--radius-sm);
+            padding: 6px 10px; font: inherit; cursor: pointer;
+        }
+
+        main { max-width: 760px; margin: 0 auto; padding: 32px 20px 56px; }
+        h1 { font-size: 26px; letter-spacing: .5px; margin: 0 0 8px; }
+        .lead { color: var(--dim); margin: 0 0 28px; }
+
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 20px 22px;
+            margin: 0 0 18px;
+        }
+        .card h2 { font-size: 17px; margin: 0 0 10px; }
+        .card p { margin: 0 0 10px; }
+        .note { color: var(--dim); font-size: 13.5px; margin: 10px 0 0; }
+        .muted { color: var(--dim); }
+
+        .btn {
+            display: inline-block;
+            background: var(--accent); color: var(--bg);
+            font: inherit; font-weight: 700;
+            border: 1px solid var(--accent); border-radius: var(--radius-sm);
+            padding: 10px 18px; cursor: pointer; text-decoration: none;
+        }
+        .btn:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+        .btn-ghost { background: transparent; color: var(--accent); }
+        .btn-ghost:hover { background: var(--surface-2); color: var(--accent-hover); }
+
+        .addr-label { font-weight: 700; margin: 0 0 8px; }
+        #btc-address {
+            width: 100%;
+            background: var(--surface-2); color: var(--text);
+            border: 1px solid var(--border); border-radius: var(--radius-sm);
+            font-family: var(--mono); font-size: 14px;
+            padding: 10px 12px; resize: vertical; min-height: 0;
+        }
+        .addr-actions { margin-top: 10px; }
+
+        ul.budget { margin: 0 0 12px; padding-left: 20px; }
+        ul.budget li { margin: 4px 0; }
+        .legal { color: var(--dim); font-size: 13.5px; margin: 10px 0 0; }
+
+        @media (max-width: 560px) {
+            h1 { font-size: 22px; }
+            .card { padding: 16px; }
+        }
+    </style>
+</head>
+<body>
+    <header class="site-header">
+        <nav class="nav" aria-label="Головна навігація">
+            <a class="brand" href="/">Digital Physiology Engine</a>
+            <select id="lang" class="lang-select" aria-label="Мова інтерфейсу">
+                <option value="uk">uk</option>
+                <option value="en">en</option>
+            </select>
+        </nav>
+    </header>
+
+    <main>
+        <h1 data-i18n="page_title">Підтримати проєкт</h1>
+        <p class="lead" data-i18n="page_intro">
+            Digital Physiology Engine — відкритий проєкт без платних стін і телеметрії.
+            Підтримка добровільна: сервер, домен і подальший розвиток.
+        </p>
+
+        <section aria-labelledby="channels-title">
+            <h2 id="channels-title" data-i18n="channels_title">Канали підтримки</h2>
+
+            <p id="api-warning" class="card note" data-i18n="api_unavailable" hidden>
+                Сервіс підтримки тимчасово недоступний.
+            </p>
+
+            <!-- Ko-fi / sponsor card: shown only when sponsor_url is configured -->
+            <section class="card" id="sponsor-card" hidden>
+                <h2 data-i18n="sponsor_title">Ko-fi — одноразовий чай</h2>
+                <p class="muted" data-i18n="sponsor_desc">
+                    Стороння платформа для одноразових донатів. Реєстрація не потрібна.
+                </p>
+                <a class="btn" id="sponsor-link" href="#" rel="noopener noreferrer" target="_blank">Підтримати на Ko-fi</a>
+                <p class="note" data-i18n="sponsor_fees">
+                    Платформа Ko-fi для одноразових чайових — 0% (режим Free); комісія
+                    платіжного методу (PayPal) і конвертація можуть утримуватися додатково.
+                </p>
+            </section>
+
+            <!-- BTC card: shown only when crypto_address is configured -->
+            <section class="card" id="crypto-card" hidden>
+                <h2 data-i18n="btc_title">Bitcoin (BTC)</h2>
+                <p class="addr-label" data-i18n="btc_label">BTC:</p>
+                <label class="note" for="btc-address" data-i18n="btc_address_aria">BTC-адреса для донату</label>
+                <textarea id="btc-address" readonly rows="2" spellcheck="false"></textarea>
+                <div class="addr-actions">
+                    <button class="btn btn-ghost" id="crypto-copy" type="button" data-i18n="copy_address">Копіювати адресу</button>
+                </div>
+                <p class="note" data-i18n="btc_note">
+                    Мережева комісія залежить від навантаження мережі; звіряйте адресу
+                    у гаманці перед надсиланням.
+                </p>
+            </section>
+
+            <!-- Empty state: shown when no channel is configured -->
+            <section class="card" id="empty-card" hidden>
+                <p data-i18n="empty_state">На цьому інстансі канали підтримки ще не налаштовані.</p>
+                <p>
+                    <a href="https://github.com/IhorMushak/digital-physiology-engine"
+                       rel="noopener noreferrer" target="_blank"
+                       data-i18n="empty_github">Репозиторій проєкту на GitHub</a>
+                </p>
+                <p><a href="/" data-i18n="empty_back">Повернутися на дашборд</a></p>
+            </section>
+        </section>
+
+        <!-- Transparency: static honest budget + disclaimers -->
+        <section class="card" id="transparency" aria-labelledby="transparency-title">
+            <h2 id="transparency-title" data-i18n="transparency_title">На що йдуть донати</h2>
+            <ul class="budget">
+                <li data-i18n="budget_vps">VPS (публічний інстанс): ~$50–70 на рік</li>
+                <li data-i18n="budget_domain">Домен: ~$10–15 на рік</li>
+                <li data-i18n="budget_total">Разом: ~$60–85 на рік</li>
+            </ul>
+            <p class="muted" data-i18n="budget_note">
+                Це планові оцінки — публічний інстанс ще не куплено. Якщо підтримка
+                перевищить бюджет, різниця йде на розвиток проєкту.
+            </p>
+            <p class="legal" data-i18n="disclaimer">
+                Підтримка нічого не відкриває і не закриває: жодних платних функцій у
+                проєкті немає, і вона не є платою за інвестиційні поради.
+            </p>
+            <p class="legal" data-i18n="tax_note">
+                Донати фізособі в Україні можуть оподатковуватися як інші доходи.
+                Це не податкова консультація.
+            </p>
+        </section>
+    </main>
+
+    <script>
+    (function () {
+        'use strict';
+
+        var i18n = {
+            uk: {
+                doc_title: "Підтримати проєкт — Digital Physiology Engine",
+                page_title: "Підтримати проєкт",
+                page_intro: "Digital Physiology Engine — відкритий проєкт без платних стін і телеметрії. Підтримка добровольна: сервер, домен і подальший розвиток.",
+                a11y_language: "Мова інтерфейсу",
+                channels_title: "Канали підтримки",
+                api_unavailable: "Сервіс підтримки тимчасово недоступний.",
+                sponsor_title: "Ko-fi — одноразовий чай",
+                sponsor_desc: "Стороння платформа для одноразових донатів. Реєстрація не потрібна.",
+                sponsor_cta_default: "Підтримати на Ko-fi",
+                sponsor_fees: "Платформа Ko-fi для одноразових чайових — 0% (режим Free); комісія платіжного методу (PayPal) і конвертація можуть утримуватися додатково.",
+                btc_title: "Bitcoin (BTC)",
+                btc_label: "BTC:",
+                btc_address_aria: "BTC-адреса для донату",
+                copy_address: "Копіювати адресу",
+                copied: "Скопійовано",
+                btc_note: "Мережева комісія залежить від навантаження мережі; звіряйте адресу у гаманці перед надсиланням.",
+                empty_state: "На цьому інстансі канали підтримки ще не налаштовані.",
+                empty_github: "Репозиторій проєкту на GitHub",
+                empty_back: "Повернутися на дашборд",
+                transparency_title: "На що йдуть донати",
+                budget_vps: "VPS (публічний інстанс): ~$50–70 на рік",
+                budget_domain: "Домен: ~$10–15 на рік",
+                budget_total: "Разом: ~$60–85 на рік",
+                budget_note: "Це планові оцінки — публічний інстанс ще не куплено. Якщо підтримка перевищить бюджет, різниця йде на розвиток проєкту.",
+                disclaimer: "Підтримка нічого не відкриває і не закриває: жодних платних функцій у проєкті немає, і вона не є платою за інвестиційні поради.",
+                tax_note: "Донати фізособі в Україні можуть оподатковуватися як інші доходи. Це не податкова консультація."
+            },
+            en: {
+                doc_title: "Support the project — Digital Physiology Engine",
+                page_title: "Support the project",
+                page_intro: "Digital Physiology Engine is an open project with no paywalls and no telemetry. Support is voluntary: it covers the server, the domain and further development.",
+                a11y_language: "Interface language",
+                channels_title: "Support channels",
+                api_unavailable: "The support service is temporarily unavailable.",
+                sponsor_title: "Ko-fi — one-time tip",
+                sponsor_desc: "A third-party platform for one-time donations. No registration needed.",
+                sponsor_cta_default: "Support on Ko-fi",
+                sponsor_fees: "The Ko-fi platform charges 0% for one-time tips (Free mode); the payment-method fee (PayPal) and currency conversion may be withheld additionally.",
+                btc_title: "Bitcoin (BTC)",
+                btc_label: "BTC:",
+                btc_address_aria: "BTC address for donations",
+                copy_address: "Copy address",
+                copied: "Copied",
+                btc_note: "The network fee depends on network load; verify the address in your wallet before sending.",
+                empty_state: "No support channels are configured on this instance yet.",
+                empty_github: "Project repository on GitHub",
+                empty_back: "Back to the dashboard",
+                transparency_title: "Where donations go",
+                budget_vps: "VPS (public instance): ~$50–70 per year",
+                budget_domain: "Domain: ~$10–15 per year",
+                budget_total: "Total: ~$60–85 per year",
+                budget_note: "These are planned estimates — the public instance has not been purchased yet. If support exceeds the budget, the difference goes to further development.",
+                disclaimer: "Support unlocks and gates nothing: the project has no paid features, and it is not payment for investment advice.",
+                tax_note: "Donations to an individual in Ukraine may be taxed as other income. This is not tax advice."
+            }
+        };
+
+        var currentLang = 'uk';
+        try {
+            var stored = localStorage.getItem('lang');
+            if (stored === 'uk' || stored === 'en') currentLang = stored;
+        } catch (e) { /* keep default */ }
+
+        function t(key){
+            var dict = i18n[currentLang] || i18n.uk;
+            if(dict[key] !== undefined) return dict[key];
+            var fallback = i18n.uk[key];
+            return fallback !== undefined ? fallback : key;
+        }
+
+        function applyI18n(){
+            document.documentElement.lang = currentLang;
+            document.title = t('doc_title');
+            document.querySelectorAll('[data-i18n]').forEach(function(el){
+                el.textContent = t(el.getAttribute('data-i18n'));
+            });
+            var sel = document.getElementById('lang');
+            if(sel){
+                sel.value = currentLang;
+                sel.setAttribute('aria-label', t('a11y_language'));
+            }
+        }
+
+        // Channel cards are rendered with DOM APIs only (textContent / value /
+        // href assignments) - a configured value can never inject markup.
+        // sponsor_url and crypto_address arrive already validated by GET /support.
+        function renderChannels(data){
+            var sponsorCard = document.getElementById('sponsor-card');
+            var cryptoCard = document.getElementById('crypto-card');
+            var emptyCard = document.getElementById('empty-card');
+            var sponsorLink = document.getElementById('sponsor-link');
+            var addressField = document.getElementById('btc-address');
+            if(!data){ document.getElementById('api-warning').hidden = false; return; }
+            if(data.sponsor_url){
+                sponsorLink.href = data.sponsor_url;
+                sponsorLink.target = '_blank';
+                sponsorLink.rel = 'noopener noreferrer';
+                sponsorLink.textContent = data.sponsor_label || t('sponsor_cta_default');
+                sponsorCard.hidden = false;
+            }
+            if(data.crypto_address){
+                addressField.value = data.crypto_address;
+                cryptoCard.hidden = false;
+            }
+            if(sponsorCard.hidden && cryptoCard.hidden) emptyCard.hidden = false;
+        }
+
+        function loadSupport(){
+            fetch('/support').then(function(r){
+                if(!r.ok) throw new Error(String(r.status));
+                return r.json();
+            }).then(renderChannels).catch(function(err){
+                console.debug('support channels unavailable', err);
+                renderChannels(null);
+            });
+        }
+
+        // Copy: async Clipboard API first, then the textarea + execCommand
+        // fallback for non-secure contexts, prompt as the last resort - the
+        // same pattern as the dashboard footer.
+        function copyCryptoAddress(btn){
+            var address = document.getElementById('btc-address').value;
+            if(!address) return;
+            var copied = false;
+            var finish = function(ok){
+                if(ok){
+                    btn.textContent = t('copied');
+                    setTimeout(function(){ btn.textContent = t('copy_address'); }, 2000);
+                } else {
+                    window.prompt(t('copy_address'), address);
+                }
+            };
+            var fallbackCopy = function(){
+                var ta = document.createElement('textarea');
+                ta.value = address;
+                ta.setAttribute('readonly', '');
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                var done = false;
+                try { done = document.execCommand('copy'); } catch (e) { done = false; }
+                document.body.removeChild(ta);
+                finish(done);
+            };
+            if(navigator.clipboard && window.isSecureContext){
+                navigator.clipboard.writeText(address).then(function(){ finish(true); }, fallbackCopy);
+            } else {
+                fallbackCopy();
+            }
+        }
+
+        document.getElementById('lang').addEventListener('change', function(e){
+            currentLang = e.target.value;
+            try { localStorage.setItem('lang', currentLang); } catch (err) { /* keep in-memory */ }
+            applyI18n();
+        });
+        document.getElementById('crypto-copy').addEventListener('click', function(){
+            copyCryptoAddress(this);
+        });
+
+        applyI18n();
+        loadSupport();
+    })();
+    </script>
+</body>
+</html>

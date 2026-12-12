@@ -285,6 +285,33 @@ def test_dashboard_has_support_placeholder(client):
     assert "/support" in resp.text
 
 
+def test_support_page_served_with_markers(client):
+    """The dedicated support page is served via the /static mount."""
+    resp = client.get("/static/support.html")
+    assert resp.status_code == 200
+    assert "text/html" in resp.headers["content-type"]
+    # Loads channel data from the JSON API...
+    assert "fetch('/support')" in resp.text
+    # ...labels BTC strictly (never the old BTC/USDT wording)...
+    assert "BTC:" in resp.text
+    assert "BTC/USDT" not in resp.text
+    # ...and carries the transparency budget block.
+    assert "На що йдуть донати" in resp.text
+    assert "~$60–85" in resp.text
+
+
+def test_dashboard_links_to_support_page_not_raw_api(client):
+    """The sidebar points at the support page, not the raw JSON endpoint.
+
+    fetch('/support') in the footer JS stays, so the assertion targets
+    href attributes only.
+    """
+    resp = client.get("/")
+    assert resp.status_code == 200
+    assert 'href="/static/support.html"' in resp.text
+    assert 'href="/support"' not in resp.text
+
+
 def test_post_alerts_test_requires_api_key_when_configured(client, monkeypatch):
     monkeypatch.setattr(api_main.settings, "api_key", "s3cret")
     resp = client.post("/alerts/test")
