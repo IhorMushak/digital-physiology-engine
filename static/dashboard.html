@@ -332,6 +332,12 @@
         .footer-links a { margin: 0 6px; color: var(--text-dim); }
         .footer-links a:hover { color: var(--accent); }
         .support-links { margin: 0 0 8px; font-size: 13px; color: var(--text-dim); }
+        .support-copy-btn {
+            margin-left: 6px; padding: 1px 10px; font: inherit; font-size: 11.5px;
+            color: var(--text-dim); background: var(--surface-2);
+            border: 1px solid var(--border-strong); border-radius: 999px; cursor: pointer;
+        }
+        .support-copy-btn:hover { color: var(--accent); border-color: var(--accent); }
         .interp { font-size: 13.5px; line-height: 1.6; color: var(--text-dim); }
         .interp strong { color: var(--text); }
 
@@ -679,7 +685,9 @@
             footer_rest: "REST fallback кожні 3с",
             footer_api: "API:",
             support_label: "Підтримати проєкт",
-            support_crypto: "BTC/USDT:",
+            support_crypto: "BTC:",
+            support_copy: "Копіювати адресу",
+            support_copied: "Скопійовано",
             theme_dark: "🌙",
             theme_light: "☀️",
             state_HEALTHY: "ЗДОРОВИЙ",
@@ -794,7 +802,9 @@
             footer_rest: "REST fallback every 3s",
             footer_api: "API:",
             support_label: "Support the project",
-            support_crypto: "BTC/USDT:",
+            support_crypto: "BTC:",
+            support_copy: "Copy address",
+            support_copied: "Copied",
             theme_dark: "🌙",
             theme_light: "☀️",
             state_HEALTHY: "HEALTHY",
@@ -1484,6 +1494,36 @@
     // The links are built with DOM APIs (no innerHTML), so a configured
     // value can never inject markup into the page.
     let supportInfo = null;
+    async function copyCryptoAddress(address, btn){
+        if(!address) return;
+        let copied = false;
+        try{
+            if(navigator.clipboard && window.isSecureContext){
+                await navigator.clipboard.writeText(address);
+                copied = true;
+            }
+        }catch(e){ console.debug('clipboard write failed', e); }
+        if(!copied){
+            // Fallback for non-secure contexts (http self-hosting) or blocked
+            // clipboard access: select the address in a temporary textarea and
+            // use the legacy execCommand path; prompt is the last resort.
+            const ta = document.createElement('textarea');
+            ta.value = address;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            try{ copied = document.execCommand('copy'); }catch(e){ copied = false; }
+            document.body.removeChild(ta);
+        }
+        if(copied){
+            btn.textContent = t('support_copied');
+            setTimeout(() => { btn.textContent = t('support_copy'); }, 2000);
+        }else{
+            window.prompt(t('support_copy'), address);
+        }
+    }
     function renderSupport(){
         const el = document.getElementById('support-links');
         const pill = document.getElementById('support-pill');
@@ -1513,6 +1553,13 @@
             const span = document.createElement('span');
             span.textContent = t('support_crypto') + ' ' + s.crypto_address;
             parts.push(span);
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.id = 'crypto-copy';
+            btn.className = 'support-copy-btn';
+            btn.textContent = t('support_copy');
+            btn.addEventListener('click', () => copyCryptoAddress(s.crypto_address, btn));
+            parts.push(btn);
         }
         if(!parts.length || !el){ if(el) el.style.display = 'none'; return; }
         parts.forEach((node, i) => {

@@ -143,12 +143,15 @@ def test_support_is_empty_by_default(client, monkeypatch):
 def test_support_returns_configured_links(client, monkeypatch):
     monkeypatch.setattr(api_main.settings, "sponsor_url", "https://ko-fi.com/example")
     monkeypatch.setattr(api_main.settings, "sponsor_label", "Підтримати")
-    monkeypatch.setattr(api_main.settings, "crypto_address", "bc1qexampleaddress")
+    # BIP-173 valid P2WPKH vector: the crypto validator now verifies real
+    # checksums, so the fixture must be a checksum-valid address.
+    bip173_p2wpkh = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
+    monkeypatch.setattr(api_main.settings, "crypto_address", bip173_p2wpkh)
 
     data = client.get("/support").json()
     assert data["sponsor_url"] == "https://ko-fi.com/example"
     assert data["sponsor_label"] == "Підтримати"
-    assert data["crypto_address"] == "bc1qexampleaddress"
+    assert data["crypto_address"] == "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
 
 
 def test_support_rejects_non_http_sponsor_url(client, monkeypatch):
@@ -164,6 +167,112 @@ def test_support_rejects_malformed_crypto_address(client, monkeypatch):
     monkeypatch.setattr(api_main.settings, "sponsor_url", "")
     monkeypatch.setattr(api_main.settings, "crypto_address", "<script>alert(1)</script>")
 
+    data = client.get("/support").json()
+    assert data["crypto_address"] == ""
+
+
+def test_support_accepts_https_sponsor_url(client, monkeypatch):
+    monkeypatch.setattr(api_main.settings, "sponsor_url", "https://ko-fi.com/digital_psy_engine")
+    data = client.get("/support").json()
+    assert data["sponsor_url"] == "https://ko-fi.com/digital_psy_engine"
+
+
+def test_support_rejects_http_non_localhost_sponsor_url(client, monkeypatch):
+    """Plain http is a MITM risk unless it is local dev."""
+    monkeypatch.setattr(api_main.settings, "sponsor_url", "http://example.com/donate")
+    data = client.get("/support").json()
+    assert data["sponsor_url"] == ""
+
+
+def test_support_allows_http_localhost_sponsor_url(client, monkeypatch):
+    """Dev convenience: plain http stays allowed for localhost/127.0.0.1."""
+    monkeypatch.setattr(api_main.settings, "sponsor_url", "http://localhost:8014/donate")
+    data = client.get("/support").json()
+    assert data["sponsor_url"] == "http://localhost:8014/donate"
+
+
+def test_support_rejects_sponsor_url_with_userinfo(client, monkeypatch):
+    """user:pass@host URLs would leak credentials into the UI."""
+    monkeypatch.setattr(api_main.settings, "sponsor_url", "https://user:pass@example.com/donate")
+    data = client.get("/support").json()
+    assert data["sponsor_url"] == ""
+
+
+def test_support_rejects_sponsor_url_with_fragment(client, monkeypatch):
+    """A fragment is never needed for payment links - reject, don't rewrite."""
+    monkeypatch.setattr(api_main.settings, "sponsor_url", "https://example.com/donate#utm")
+    data = client.get("/support").json()
+    assert data["sponsor_url"] == ""
+
+
+def test_support_rejects_oversized_sponsor_url(client, monkeypatch):
+    monkeypatch.setattr(api_main.settings, "sponsor_url", "https://example.com/" + "a" * 3000)
+    data = client.get("/support").json()
+    assert data["sponsor_url"] == ""
+
+
+def test_support_rejects_oversized_sponsor_label(client, monkeypatch):
+    monkeypatch.setattr(api_main.settings, "sponsor_label", "x" * 81)
+    data = client.get("/support").json()
+    assert data["sponsor_label"] == ""
+
+
+def test_support_accepts_80_char_sponsor_label(client, monkeypatch):
+    label = "x" * 80
+    monkeypatch.setattr(api_main.settings, "sponsor_label", label)
+    data = client.get("/support").json()
+    assert data["sponsor_label"] == label
+
+
+def test_support_accepts_legacy_p2pkh_address(client, monkeypatch):
+    """The real project donation address: Base58Check P2PKH, version 0x00."""
+    addr = "16PtcbaLTokaqVjKC1yFrkQfMSS3tcKThY"
+    monkeypatch.setattr(api_main.settings, "crypto_address", addr)
+    data = client.get("/support").json()
+    assert data["crypto_address"] == addr
+
+
+def test_support_accepts_bech32_p2wpkh_address(client, monkeypatch):
+    """BIP-173 valid mainnet P2WPKH vector."""
+    addr = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
+    monkeypatch.setattr(api_main.settings, "crypto_address", addr)
+    data = client.get("/support").json()
+    assert data["crypto_address"] == addr
+
+
+def test_support_rejects_broken_checksum_address(client, monkeypatch):
+    """Same length as the real address, last char changed -> checksum fails."""
+    monkeypatch.setattr(api_main.settings, "crypto_address", "16PtcbaLTokaqVjKC1yFrkQfMSS3tcKThZ")
+    data = client.get("/support").json()
+    assert data["crypto_address"] == ""
+
+
+def test_support_rejects_address_with_inner_space(client, monkeypatch):
+    monkeypatch.setattr(api_main.settings, "crypto_address", "16PtcbaL TokaqVjKC1yFrkQfMSS3tcKThY")
+    data = client.get("/support").json()
+    assert data["crypto_address"] == ""
+
+
+def test_support_rejects_testnet_bech32_address(client, monkeypatch):
+    """Valid BIP-173 testnet vector (hrp 'tb') must not pass as mainnet."""
+    monkeypatch.setattr(
+        api_main.settings,
+        "crypto_address",
+        "tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sl5k7",
+    )
+    data = client.get("/support").json()
+    assert data["crypto_address"] == ""
+
+
+def test_support_rejects_testnet_legacy_address(client, monkeypatch):
+    """Legacy testnet P2PKH (version 0x6f) fails the version check."""
+    monkeypatch.setattr(api_main.settings, "crypto_address", "mipcBbFg9gMiCh81Kj8tqqdgoZub1ZJRfn")
+    data = client.get("/support").json()
+    assert data["crypto_address"] == ""
+
+
+def test_support_rejects_plain_text_address(client, monkeypatch):
+    monkeypatch.setattr(api_main.settings, "crypto_address", "hello world")
     data = client.get("/support").json()
     assert data["crypto_address"] == ""
 

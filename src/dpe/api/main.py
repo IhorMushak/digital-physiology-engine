@@ -14,8 +14,10 @@ import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
@@ -859,23 +861,175 @@ async def get_symbols() -> SymbolsResponse:
 
 
 def _safe_sponsor_url(url: str) -> str:
-    """Return the sponsor link only when it is a plain http(s) URL.
+    """Return the sponsor link only when it is a safe absolute http(s) URL.
 
     The value comes from the operator's own environment, but a misconfigured
-    variable must not be able to turn the dashboard into a script vector.
+    variable must not be able to turn the dashboard into a script or
+    open-redirect vector. Rules:
+    - the URL must parse with a real scheme and a non-empty hostname;
+    - scheme must be https (plain http is tolerated only for localhost and
+      127.0.0.1, so local dev without TLS still works);
+    - no embedded credentials (user:pass@host) and no #fragment: payment
+      pages never need one, and rewriting the link could hide a mistake;
+    - at most 2048 characters.
+    No host allowlist on purpose: https-only already blocks MITM injection,
+    and self-hosted operators may point at any donation platform.
     """
     value = (url or "").strip()
-    if value.startswith("https://") or value.startswith("http://"):
-        return value
-    return ""
+    if not value or len(value) > 2048:
+        return ""
+    try:
+        parsed = urlparse(value)
+    except ValueError:
+        return ""
+    scheme = (parsed.scheme or "").lower()
+    host = (parsed.hostname or "").lower()
+    if scheme not in ("https", "http") or not host:
+        return ""
+    if scheme == "http" and host not in ("localhost", "127.0.0.1"):
+        return ""
+    if parsed.username is not None or parsed.password is not None:
+        return ""
+    if parsed.fragment:
+        return ""
+    return value
+
+
+def _safe_sponsor_label(label: str) -> str:
+    """Return the label only when it is a short plain string (≤ 80 chars).
+
+    A longer label would break the footer layout; it is treated as a
+    configuration mistake and rejected, like the other safe-* validators.
+    """
+    value = (label or "").strip()
+    if not value or len(value) > 80:
+        return ""
+    return value
+
+
+# ── BTC address validation (stdlib only, mainnet) ──────────────────────
+
+_BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+_BECH32_CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+# Legacy P2PKH ("1...") and P2SH ("3...") version bytes on mainnet.
+_BTC_LEGACY_VERSIONS = (0x00, 0x05)
+
+
+def _sha256d(data: bytes) -> bytes:
+    """Bitcoin's double-SHA256."""
+    return sha256(sha256(data).digest()).digest()
+
+
+def _base58check_decode(value: str) -> bytes | None:
+    """Decode Base58Check text into raw bytes, or None on any bad character."""
+    if not value:
+        return None
+    num = 0
+    for ch in value:
+        idx = _BASE58_ALPHABET.find(ch)
+        if idx < 0:
+            return None
+        num = num * 58 + idx
+    raw = num.to_bytes((num.bit_length() + 7) // 8, "big")
+    # Every leading '1' in the text encodes one leading zero byte.
+    return b"\x00" * (len(value) - len(value.lstrip("1"))) + raw
+
+
+def _bech32_polymod(values: list[int]) -> int:
+    generator = (0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3)
+    checksum = 1
+    for value in values:
+        top = checksum >> 25
+        checksum = ((checksum & 0x1FFFFFF) << 5) ^ value
+        for i in range(5):
+            if (top >> i) & 1:
+                checksum ^= generator[i]
+    return checksum
+
+
+def _bech32_hrp_expand(hrp: str) -> list[int]:
+    return [ord(ch) >> 5 for ch in hrp] + [0] + [ord(ch) & 31 for ch in hrp]
+
+
+def _bech32_decode(value: str) -> tuple[str, list[int]] | None:
+    """Decode a bech32 string per BIP-173; returns (hrp, payload 5-bit values)."""
+    # Mixed case is forbidden; only all-lower or all-upper is valid.
+    if value != value.lower() and value != value.upper():
+        return None
+    value = value.lower()
+    pos = value.rfind("1")
+    if pos < 1 or pos + 7 > len(value) or len(value) > 90:
+        return None
+    if not all(33 <= ord(ch) <= 126 for ch in value):
+        return None
+    hrp, data_part = value[:pos], value[pos + 1 :]
+    if not all(ch in _BECH32_CHARSET for ch in data_part):
+        return None
+    data = [_BECH32_CHARSET.index(ch) for ch in data_part]
+    if _bech32_polymod(_bech32_hrp_expand(hrp) + data) != 1:
+        return None
+    return hrp, data[:-6]
+
+
+def _bech32_convert_bits(data: list[int], from_bits: int, to_bits: int) -> list[int] | None:
+    """Regroup 5-bit bech32 values into whole bytes (strict: no padding)."""
+    acc = 0
+    bits = 0
+    out: list[int] = []
+    max_value = (1 << to_bits) - 1
+    max_acc = (1 << (from_bits + to_bits - 1)) - 1
+    for value in data:
+        if value < 0 or value >> from_bits:
+            return None
+        acc = ((acc << from_bits) | value) & max_acc
+        bits += from_bits
+        while bits >= to_bits:
+            bits -= to_bits
+            out.append((acc >> bits) & max_value)
+    # Leftover bits must be fewer than a source value and all zero.
+    if bits >= from_bits or (acc << (to_bits - bits)) & max_value:
+        return None
+    return out
+
+
+def _validate_bech32_btc_address(value: str) -> bool:
+    """BIP-173 SegWit v0 mainnet check: hrp 'bc', program 20 or 32 bytes."""
+    decoded = _bech32_decode(value)
+    if decoded is None:
+        return False
+    hrp, data = decoded
+    if hrp != "bc":  # 'tb' (testnet) and any other hrp are rejected
+        return False
+    if len(data) < 2 or data[0] != 0:  # witness version 0 only
+        return False
+    program = _bech32_convert_bits(data[1:], 5, 8)
+    return program is not None and len(program) in (20, 32)
 
 
 def _safe_crypto_address(address: str) -> str:
-    """Return the donation address only when it looks like a plain address."""
+    """Return the donation address only when it is a valid mainnet BTC address.
+
+    Exactly two formats are accepted:
+    - legacy Base58Check P2PKH (version 0x00, "1...") / P2SH (version 0x05,
+      "3..."): 25 decoded bytes whose last 4 must equal the double-SHA256 of
+      the first 21;
+    - bech32 SegWit v0 (BIP-173): hrp "bc", valid polymod checksum, witness
+      program of 20 or 32 bytes.
+    Testnet ("tb1...", "m..."/"n..."), other formats, spaces and typos are
+    rejected, so a misconfigured variable can never be shown as a payment
+    target.
+    """
     value = (address or "").strip()
     if not value or len(value) > 100:
         return ""
-    if not all(ch.isalnum() or ch in " -_:" for ch in value):
+    if value[:3].lower() == "bc1":
+        return value if _validate_bech32_btc_address(value) else ""
+    decoded = _base58check_decode(value)
+    if decoded is None or len(decoded) != 25:
+        return ""
+    if decoded[0] not in _BTC_LEGACY_VERSIONS:
+        return ""
+    if _sha256d(decoded[:21])[:4] != decoded[21:]:
         return ""
     return value
 
@@ -890,7 +1044,7 @@ async def get_support() -> dict[str, Any]:
     """
     return {
         "sponsor_url": _safe_sponsor_url(settings.sponsor_url),
-        "sponsor_label": settings.sponsor_label.strip(),
+        "sponsor_label": _safe_sponsor_label(settings.sponsor_label),
         "crypto_address": _safe_crypto_address(settings.crypto_address),
     }
 
