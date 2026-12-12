@@ -4,7 +4,7 @@
 
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115-green)
-![Tests 203 passed](https://img.shields.io/badge/tests-203%20passed-brightgreen)
+![Tests 220 passed](https://img.shields.io/badge/tests-220%20passed-brightgreen)
 ![mypy strict](https://img.shields.io/badge/mypy-strict%20clean-brightgreen)
 ![ruff](https://img.shields.io/badge/ruff-clean-brightgreen)
 ![License MIT](https://img.shields.io/badge/license-MIT-blue)
@@ -229,7 +229,8 @@ npx wscat -c ws://localhost:8014/ws/vital_signs
 | `WS` | `/ws/vital_signs` | Push vital signs щосекунди | ні | `{type:"vital_signs", data:{liquidity:{name,score,label}...}, timestamp}` або `{type:"heartbeat"}` |
 
 Всього **13 REST** (12 `GET` + 1 `POST`) + **1 WebSocket**; dashboard — це `GET /`
-(`src/dpe/api/main.py`).
+(`src/dpe/api/main.py`). Окремо статикою (mount `/static`) віддається
+`/static/support.html` — сторінка підтримки; це не REST-ендпоїнт.
 
 Всі REST-відповіді — JSON. Помилки: `{"detail":"..."}` (FastAPI default). `GET /alerts` і `POST /alerts/test` **не повертають `webhook_url`** — поле redacted (`src/dpe/api/main.py`).
 
@@ -301,7 +302,7 @@ comma-separated рядок (`btcusdt,ethusdt`); `DPE_CORS_ORIGINS` — так с
 | `DPE_ENV` | `development` | `development` / `staging` / `production` (production → `/alerts/test` без ключа = 503) |
 | `DPE_SPONSOR_URL` | `` (вимкнено) | Посилання на добровільну підтримку; порожньо = футер без посилань |
 | `DPE_SPONSOR_LABEL` | `` | Текст посилання (порожньо = локалізований дефолт) |
-| `DPE_CRYPTO_ADDRESS` | `` | BTC/USDT-адреса для донату |
+| `DPE_CRYPTO_ADDRESS` | `` | BTC-адреса (mainnet, лише BTC) для донату |
 
 Скопіюй для старту:
 ```bash
@@ -448,7 +449,7 @@ curl -X POST http://localhost:8014/alerts/test -H "X-API-Key: $DPE_API_KEY" | jq
 | `make install` / `uv sync --frozen` | Встановити залежності за `uv.lock` |
 | `make dev` | Запуск з reload на 8000 (`dpe.api.main:app`) |
 | `uv run uvicorn dpe.api.main:app --app-dir src --port 8014 --reload` | Запуск на 8014 (LIVE) |
-| `make test` / `uv run pytest -v` | 203 тестів (pytest + pytest-asyncio) |
+| `make test` / `uv run pytest -v` | 220 тестів (pytest + pytest-asyncio) |
 | `make test-cov` | З покриттям |
 | `make lint` | `ruff check src/ tests/` |
 | `make lint-fix` | `ruff check --fix` |
@@ -460,7 +461,7 @@ curl -X POST http://localhost:8014/alerts/test -H "X-API-Key: $DPE_API_KEY" | jq
 | `make clean` | Видалити `__pycache__`, `.mypy_cache` тощо |
 
 ```bash
-uv run pytest -q                    # 203 passed
+uv run pytest -q                    # 220 passed
 uv run ruff check src/ tests/       # All checks passed
 uv run ruff format --check src/ tests/
 uv run mypy src/                    # Success: no issues found in 24 source files
@@ -509,14 +510,46 @@ docker compose up --build           # http://localhost:8000
 
 <!-- SUPPORT_LINKS -->
 
-| Канал | Посилання | Кому |
-|---|---|---|
-| **Ko-fi** | [ko-fi.com/digital_psy_engine](https://ko-fi.com/digital_psy_engine) | західні донатери (PayPal) |
-| **BTC** | `16PtcbaLTokaqVjKC1yFrkQfMSS3tcKThY` | будь-яка країна |
+| Канал | Посилання | Статус | Кому |
+|---|---|---|---|
+| **Ko-fi** | [ko-fi.com/digital_psy_engine](https://ko-fi.com/digital_psy_engine) | **умовно**: сторінка створена, але приймання платежу з України ще **не підтверджено тестовою транзакцією власника** | західні донатери (PayPal) |
+| **BTC** (mainnet, лише BTC) | `16PtcbaLTokaqVjKC1yFrkQfMSS3tcKThY` | адреса валідна (checksum), але гаманець ще **не підтверджено власником** — станом на грудень 2026 у ньому **0 транзакцій** | будь-яка країна |
 
-> **GitHub Sponsors** ([github.com/sponsors/IhorMushak](https://github.com/sponsors/IhorMushak))
-> поки **не активний**: акаунт `IhorMushak` ще не приєднаний до програми, а Україна
-> не входить у список регіонів виплат Stripe. Працюючі канали — Ko-fi (PayPal) і BTC.
+> **Канали, недоступні UA-фізособі:** GitHub Sponsors (Україна не в списку регіонів
+> виплат Stripe — потрібен waitlist або fiscal host, наприклад Open Source Europe),
+> **Buy Me a Coffee**, **Liberapay**, **Stripe**.
+> **Patreon** технічно платить в UAH, але 10% платформи + обробка — це лише можливий
+> варіант у майбутньому за регулярної аудиторії, **не активний канал**.
+> **Заявлені канали — Ko-fi (умовно) та BTC (до підтвердження гаманця власником).**
+
+### Комісії та обмеження
+- **Ko-fi** — 0% платформи діє **лише** для одноразових чайових у режимі **Free**
+  (або за opt-out програми Contributor); інші режими Ko-fi — **до 5%**. Поверх цього
+  PayPal бере: внутрішні UA-платежі — **3.40% + fixed**, міжнародні — **4.40% + fixed**,
+  конвертація валюти — **3–4%** (South East Europe — 4%). У Ko-fi **немає UAH**, тож
+  оплата йде через конвертацію; PayPal може утримувати кошти подекуди **до 21 дня**.
+  > **Статус:** твердження «Ko-fi + PayPal працює з України» **не підтверджено власником**
+  > тестовою транзакцією — канал позначено умовним, а не робочим.
+- **BTC** — приймається **лише BTC** (mainnet; USDT-токени на цій адресі не проходять —
+  валідатор перевіряє формат і checksum). Lightning-адреси не приймаються: потрібен
+  invoice. Мережева комісія **змінна** (залежить від завантаження мережі).
+
+### Податки (Україна)
+Донати фізособі в UA — це «інші доходи»: ПДФО **18%** (ПКУ 164.2.20 / 167.1), конвертація
+за курсом НБУ (164.4). ФОП для донатів **не потрібен**. PayPal **забороняє** просити
+для донату Friend & Family-платіж. Це не податкова консультація — умови варто уточнити
+з податковим спеціалістом.
+
+### На що йдуть донати (планова оцінка)
+| Стаття | Оцінка |
+|---|---|
+| VPS (публічний інстанс) | ~$50–70 / рік |
+| Домен | ~$10–15 / рік |
+| **Разом** | **~$60–85 / рік** |
+
+> Публічний інстанс **ще не куплено** — це планова оцінка. Якщо донати перевищать
+> бюджет, різниця йде на розвиток проєкту. Донати нічого не відкривають і не закривають:
+> платних функцій у проєкті немає, і донати не є платою за інвестиційні поради.
 
 Проєкт — **MIT-ліцензія** (`LICENSE`), без paywall, без телеметрії, без обмежень ядра.
 Донати **добровільні** і не відкривають жодних додаткових можливостей: вони фінансують
@@ -527,9 +560,9 @@ docker compose up --build           # http://localhost:8000
 
 | Змінна | Приклад | Дія |
 |---|---|---|
-| `DPE_SPONSOR_URL` | `https://ko-fi.com/your-handle` | Посилання у футері дашборду + `GET /support` |
-| `DPE_SPONSOR_LABEL` | `Підтримати проєкт` | Текст посилання (порожньо → локалізований дефолт uk/en) |
-| `DPE_CRYPTO_ADDRESS` | `bc1q...` | BTC/USDT-адреса, показується поруч |
+| `DPE_SPONSOR_URL` | `https://ko-fi.com/your-handle` | Посилання у футері дашборду, на сторінці підтримки + `GET /support` |
+| `DPE_SPONSOR_LABEL` | `Підтримати проєкт` | Текст посилання (до 80 символів; порожньо → локалізований дефолт uk/en) |
+| `DPE_CRYPTO_ADDRESS` | `bc1q...` | BTC-адреса (mainnet, лише BTC), показується поруч |
 
 ```bash
 # .env
@@ -539,8 +572,13 @@ DPE_CRYPTO_ADDRESS=bc1q...
 
 - **За замовчуванням усі три порожні** → `GET /support` повертає порожні значення, а футер
   дашборду не показує нічого. Self-hosted інстанс нікого не рекламує.
-- Значення **валідуються на сервері**: `sponsor_url` має бути `http(s)://`, адреса — лише
-  безпечні символи; посилання рендериться через DOM API, без `innerHTML`.
+- Значення **валідуються на сервері**: `sponsor_url` — лише `https://` (`http://` тільки
+  для localhost), без userinfo та фрагментів; `sponsor_label` — до 80 символів;
+  `crypto_address` — лише валідний BTC (Base58Check / bech32 SegWit v0, з перевіркою
+  checksum; taproot відхиляється). Невалідне значення → поле порожнє. Посилання
+  рендеряться через DOM API, без `innerHTML`.
+- Сторінка підтримки — окремий самодостатній файл `static/support.html` (без зовнішніх
+  ресурсів і трекінгу); sidebar дашборду веде на неї, а JSON `GET /support` не змінювався.
 - Підтримка **не блокує нічого**: жодна фіча не привʼязана до донату.
 
 ---
@@ -589,7 +627,7 @@ digital-physiology-engine/
 │   ├── api/
 │   │   └── main.py           # FastAPI: 12 GET + 1 POST REST + 1 WS + dashboard
 │   └── dashboard/            # (static обслуговується з /static)
-├── tests/                    # 203 тести
+├── tests/                    # 220 тести
 │   ├── test_api.py           # health, symbols, vital_signs, state, alerts, ws
 │   ├── test_alerts.py        # check, dispatch, cooldown
 │   ├── test_background_ingestion.py # background history writer

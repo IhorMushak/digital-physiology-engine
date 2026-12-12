@@ -279,7 +279,7 @@ All REST routes are rooted at `/`; there is no `/api/v1` prefix.
 | `GET` | `/` | Dashboard HTML from `static/dashboard.html` |
 | `GET` | `/health` | WS state, symbol count, last vital-signs and state timestamps |
 | `GET` | `/symbols` | Configured monitoring symbols |
-| `GET` | `/support` | Optional, operator-configured donation links |
+| `GET` | `/support` | Optional, operator-configured donation links (JSON); human page at `/static/support.html` |
 | `GET` | `/vital_signs` | Current six vital signs (direct classification; does not advance the transition gate) |
 | `GET` | `/state` | Gated state from the last background cycle, composite score, and time in state |
 | `GET` | `/vital_signs/history?hours=1..168` | Stored vital-sign history |

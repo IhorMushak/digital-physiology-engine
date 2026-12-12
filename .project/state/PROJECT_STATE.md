@@ -1,6 +1,6 @@
 # Project State
 
-## Last Updated: 2026-12-11T22:36:52Z
+## Last Updated: 2026-12-12T09:33:53Z
 
 ## Current Phase
 Post-review hardening + soft monetization + dashboard redesign completed (P0/P1/P2 завершено, додано
@@ -20,7 +20,7 @@ opt-in механізм підтримки). Репозиторій опублі
 | 6 | API layer (REST + WebSocket) | Backend Engineer | done | `src/dpe/api/main.py` — 12 GET + 1 POST REST + 1 WS + dashboard |
 | 7 | Dashboard | Frontend Engineer | done | `static/dashboard.html` |
 | 8 | Alerts system | Backend Engineer | done | `src/dpe/alerts/manager.py` + SSRF |
-| 9 | Test suite | QA Engineer | done | `tests/` — 203 тести |
+| 9 | Test suite | QA Engineer | done | `tests/` — 220 тестів |
 | 10 | Security review | Security Reviewer | done | SSRF, auth gate, CORS default-off, redaction |
 | 11 | **P0** — runnable in Docker / from a clean clone | Engineering | done | `ca77a6e` — packaging, Dockerfile, compose, config, accumulator/schema, polarity, docs |
 | 12 | **P1-A** — real market data, SSRF, test-endpoint gate | Engineering | done | `4f770d9` — Binance REST шляхи/формати, реальний OI, SSRF (DNS + numeric IP), auth, CORS |
@@ -38,6 +38,8 @@ opt-in механізм підтримки). Репозиторій опублі
 | 24 | Remove legacy ingestion process | Engineering | done | `1099671` — видалено невикористовуваний legacy-модуль ingestion та 5 його тестів; background-цикл API лишається єдиним writer історії; тепер 190 тестів; ruff clean; mypy — 24 source files |
 | 25 | Background cycle owns open-interest persistence and alert evaluation | Engineering | done | `5b72011` — цикл після `_persist_history` пише live open interest у `open_interest` (PK `symbol + timestamp` дедупує) → stress рахує реальний `oi_change_pct`; alert-правила оцінюються в циклі (`check()` + async dispatch у try/except), REST-оцінювання лишається, дедуп — per-rule cooldown singleton; `ws_manager` задокументовано як «not wired»; +3 тести, 190 → 193 |
 | 26 | Asymmetric dwell gate for state transitions (2B) | Engineering | done | `d1de697` — ескалація негайна (`escalation_dwell_seconds` = 0, `min_consecutive` не вимагається), відновлення — `recovery_dwell_seconds` = 60 **і** 2 послідовні кандидати; параметри в `StateMachineConfig` + `config/settings.yaml`; легаси `min_time_in_state` (deprecated) лишається симетричним gate при явній передачі; гейт рухає лише background-цикл, `/state` віддає гейтований стан; +10 тестів, 193 → 203 |
+| 27 | Soft-monetization step 1: sponsor/BTC validation hardening | Engineering | done | `2546820` — sponsor URL лише https (http тільки localhost), без userinfo/фрагментів, ≤2048; label ≤80; BTC-адреса валідується за checksum (Base58Check / bech32 SegWit v0, mainnet); футер: BTC-only мітка + copy-кнопка; +15 тестів, 203 → 218 |
+| 28 | Soft-monetization step 2: static support page | Engineering | done | `8978964` — `static/support.html` (без зовнішніх ассетів і трекінгу) рендерить Ko-fi/BTC канали з валідованого `/support`, бюджет і дисклеймери uk/en; sidebar дашборду веде на сторінку замість сирого JSON; +2 тести, 218 → 220 |
 
 ## In Progress
 (none)
@@ -45,9 +47,9 @@ opt-in механізм підтримки). Репозиторій опублі
 ## Pending Tasks
 | # | Task | Owner | Dependencies |
 |---|------|-------|--------------|
-| 1 | Увімкнути GitHub Sponsors у акаунті `IhorMushak` (Settings → Sponsors) | Founder | `.github/FUNDING.yml` вже у репо — кнопка з'явиться автоматично; потрібен waitlist (UA не в списку виплат) |
-| 2 | Створити BTC-гаманець (адреса відома: `16PtcbaLTokaqVjKC1yFrkQfMSS3tcKThY`) | Founder | Ko-fi вже створено; BTC-гаманець — залишок цього пункту |
-| 3 | Публічний інстанс + Telegram-канал (тижневий дайджест стану) | Founder | п.2 — без трафіку донати не працюють |
+| 1 | Увімкнути GitHub Sponsors у акаунті `IhorMushak` (Settings → Sponsors) | Founder | `.github/FUNDING.yml` вже у репо — кнопка з'явиться автоматично; потрібен waitlist або fiscal host (напр. Open Source Europe), UA не в регіонах виплат Stripe |
+| 2 | Створити BTC-гаманець (адреса відома: `16PtcbaLTokaqVjKC1yFrkQfMSS3tcKThY`) | Founder | адреса валідна за checksum, але 0 транзакцій (грудень 2026); потрібні створення/підтвердження гаманця і тестова транзакція власника |
+| 3 | Публічний інстанс + Telegram-канал (тижневий дайджест стану) | Founder | п.2; production-передумови №4–№7; без трафіку донати не працюють |
 | 4 | Rate limiting на REST/WebSocket | Backend | перед production |
 | 5 | Dashboard/API auth (зараз публічні) | Backend | перед production |
 | 6 | Secrets rotation для webhook URL | DevOps | перед production |
@@ -75,11 +77,12 @@ opt-in механізм підтримки). Репозиторій опублі
 | 14 | CI: два job-и — `quality` (pytest + ruff + ruff format + mypy) та `docker` (build + `/health` smoke) | Раннє виявлення регресій та зламаного образу |
 | 15 | Ліцензія MIT + підтримка лише через opt-in змінні (`DPE_SPONSOR_*`, `DPE_CRYPTO_ADDRESS`) | Донати не мають блокувати ядро; self-host не показує нікого; посилання валідуються на сервері |
 | 16 | Background-цикл — єдиний writer історії, `open_interest` та тригер alert-правил; `ws_manager` лишається не підключеним | Один процес, один writer; cooldown дедуплює цикл і REST; підключення WS — окреме product-рішення |
+| 17 | Канали підтримки — умовні до тестової транзакції власника | Твердження «Ko-fi + PayPal працює з України» і контроль BTC-гаманця не підтверджені тестовими транзакціями; комісії, податковий дисклеймер і статуси каналів розкриваються в README/GUIDE чесно, без безумовних обіцянок |
 
 ## Verification Evidence
 | Check | Result |
 |-------|--------|
-| `pytest -q` | 203 passed, 203 warnings in 2.91s (2026-12-11) |
+| `pytest -q` | 220 passed, 271 warnings in 2.91s (2026-12-12) |
 | `fbbca06` dashboard verification | `node --check` обох inline-блоків — OK; runtime `GET /` — HTTP 200 (85 531 bytes) |
 | `ruff check src/ tests/` | All checks passed! |
 | `ruff format --check src/ tests/` | 36 files already formatted |
@@ -97,9 +100,12 @@ opt-in механізм підтримки). Репозиторій опублі
 | `5b72011` background-cycle OI + alerts | independent review: `pytest -q` — 193 passed, 164 warnings; runtime `GET /` — HTTP 200; OI-рядки пишуться в БД циклом; `ws_connected=false` у рантаймі |
 | `d1de697` asymmetric dwell gate (2B) | independent review + повторний прогін у цій сесії: `pytest -q` — 203 passed, 203 warnings in 2.91s; `ruff check src/ tests/` — All checks passed!; `ruff format --check src/ tests/` — 36 files already formatted; `mypy src/` — no issues in 24 source files; runtime `GET /` — HTTP 200 |
 
+| `2546820` sponsor/BTC validation hardening | security audit: `pytest -q` — 218 passed; ruff/mypy/format clean; URL/BTC bypass-тестування (userinfo/фрагменти/localhost-пастки, checksum-вектори) — bypass не знайдено; runtime обидві env-гілки `/support` OK |
+| `8978964` static support page | independent review: `pytest -q` — 220 passed; `node --check` обох inline-блоків сторінки; runtime `/static/support.html` — HTTP 200 в обох env-станах (без env і з Ko-fi+BTC) |
+
 ## Metrics
-- Commits: 16 (P0 + P1-A + P1-B + P2-C + P2-D + P2-E + P2-F + P3 + P4 + P5 + background ingestion + dashboard redesign + dashboard live-details stabilization + legacy ingestion removal + background-cycle OI/alerts + asymmetric dwell gate)
-- Tests: 203 (122 + 81 регресійних)
+- Commits: 18 (P0 + P1-A + P1-B + P2-C + P2-D + P2-E + P2-F + P3 + P4 + P5 + background ingestion + dashboard redesign + dashboard live-details stabilization + legacy ingestion removal + background-cycle OI/alerts + asymmetric dwell gate + sponsor/BTC validation hardening + static support page)
+- Tests: 220 (122 + 98 регресійних)
 - ruff findings: 142 → 0
 - mypy findings (strict): 158 → 0
 - REST endpoints: 13 (12 GET + 1 POST) + 1 WebSocket

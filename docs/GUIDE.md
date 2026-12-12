@@ -69,13 +69,13 @@ uv sync --frozen
 # 5. (опційно) Встанови пакет у editable режимі
 uv pip install -e .
 
-# 6. Запусти тести — має бути 203 passed
+# 6. Запусти тести — має бути 220 passed
 uv run pytest -v
 # або
 make test
 
 # Очікуваний вивід:
-# 203 passed, 203 warnings in ~3s
+# 220 passed, 271 warnings in ~3s
 # warnings — DeprecationWarning для datetime.utcnow() (не критично)
 
 # 7. Перевір лінт, форматування та типи
@@ -434,11 +434,12 @@ DPE_CORS_ORIGINS='["https://dashboard.example.com"]'
 # .env
 DPE_SPONSOR_URL=https://ko-fi.com/your-handle
 DPE_SPONSOR_LABEL=Підтримати проєкт     # опціонально (є локалізований дефолт)
-DPE_CRYPTO_ADDRESS=bc1q...               # опціонально, BTC/USDT
+DPE_CRYPTO_ADDRESS=bc1q...               # опціонально, BTC-адреса mainnet (лише BTC)
 ```
 
-Після перезапуску футер дашборду показуватиме посилання (з QR-free крипто-адресою поруч),
-а `GET /support` повертатиме:
+Після перезапуску футер дашборду показуватиме посилання (з крипто-адресою поруч), окрема
+сторінка підтримки `static/support.html` (віддається як `/static/support.html`, sidebar
+дашборду веде на неї), а `GET /support` повертатиме:
 
 ```json
 {
@@ -448,19 +449,43 @@ DPE_CRYPTO_ADDRESS=bc1q...               # опціонально, BTC/USDT
 }
 ```
 
-Валідація на сервері: `sponsor_url` приймається лише зі схемою `http://` / `https://`,
-`crypto_address` — лише з безпечних символів. Значення рендеряться через DOM API,
-без `innerHTML`.
+**Валідація на сервері** (невалідне значення → поле порожнє, помилки не показуються):
+- `sponsor_url` — тільки `https://` (`http://` лише для `localhost`/`127.0.0.1`), без
+  userinfo (`user:pass@`) і без `#fragment`, максимум 2048 символів;
+- `sponsor_label` — рядок до 80 символів;
+- `crypto_address` — лише валідний BTC mainnet: Base58Check (P2PKH/P2SH) або bech32
+  SegWit v0, обов'язково з правильним checksum; taproot відхиляється; Lightning-адреси
+  не приймаються (потрібен invoice).
+Значення рендеряться через DOM API, без `innerHTML`.
 
-**Канали, які реально приймають донати з України** (перевірено у 2026-12):
+#### Чеклист перед публічним увімкненням каналів
+1. **Тестова транзакція $1 через Ko-fi (PayPal)** — і підтвердження, що кошти реально
+   дійшли. Без неї канал умовний: «Ko-fi + PayPal працює з України» власником ще **не
+   підтверджено**.
+2. **BTC-гаманець + тестова транзакція** — адреса валідна (checksum), але власник ще не
+   підтвердив її отриманням коштів (станом на грудень 2026 — 0 транзакцій).
+3. **Перевірка env-значень**: `DPE_SPONSOR_URL` — https-URL, `DPE_SPONSOR_LABEL` — до
+   80 символів, `DPE_CRYPTO_ADDRESS` — валідна BTC-адреса; інакше відповідь буде з
+   порожніми полями (без помилки в логах).
+4. **Не просити донорів Friend & Family-платіж** — PayPal це забороняє; для донатів
+   використовувати звичайний платіж Goods & Services.
 
-| Канал | Працює з UA | Комісія | Посилання |
+**Канали й комісії (станом на грудень 2026):**
+
+| Канал | Статус | Комісія | Посилання |
 |---|---|---|---|
-| Ko-fi + PayPal | ✅ | 0% на одноразові чайові | [ko-fi.com/digital_psy_engine](https://ko-fi.com/digital_psy_engine) |
-| BTC/USDT-гаманець | ✅ | лише комісія мережі | `16PtcbaLTokaqVjKC1yFrkQfMSS3tcKThY` |
-| monobank Jar | ✅ (UA-супортери) | 0% на поповнення з картки | ще не створено |
-| GitHub Sponsors | ❌ UA не в списку регіонів виплат | — | waitlist / fiscal host |
-| Buy Me a Coffee / Stripe | ❌ Stripe не працює з UA | — | — |
+| Ko-fi (одноразові чайові) | **умовно** — потрібна тестова транзакція власника | Ko-fi: 0% **лише** в режимі Free (або opt-out Contributor), інші режими — до 5%; PayPal: UA внутрішні 3.40% + fixed, міжнародні 4.40% + fixed; конвертація 3–4% (South East Europe 4%); у Ko-fi немає UAH; PayPal може утримувати кошти до 21 дня | [ko-fi.com/digital_psy_engine](https://ko-fi.com/digital_psy_engine) |
+| BTC (mainnet, лише BTC) | адреса валідна, гаманець не підтверджено власником | лише мінлива комісія мережі | `16PtcbaLTokaqVjKC1yFrkQfMSS3tcKThY` |
+| GitHub Sponsors | недоступний UA-фізособі (Stripe) | — | waitlist / fiscal host |
+| Buy Me a Coffee / Liberapay / Stripe | недоступні UA-фізособі | — | — |
+| Patreon | **не активний канал**: платить в UAH, але 10% платформи + обробка; лише можливий варіант у майбутньому | 10% + обробка | — |
+
+**Податки (Україна):** донати фізособі — «інші доходи», ПДФО 18% (ПКУ 164.2.20 / 167.1),
+конвертація за курсом НБУ (164.4); ФОП для донатів не потрібен. Це не податкова
+консультація.
+
+> **Бюджет публічного інстансу — планова оцінка ~$60–85/рік** (VPS ~$50–70 + домен
+> ~$10–15); сам інстанс ще не куплено.
 
 > **GitHub Sponsors:** Україна — не підтримуваний регіон виплат (Stripe). Способи:
 > waitlist на `github.com/sponsors` або fiscal host (Open Source Europe, Open Source Collective).
