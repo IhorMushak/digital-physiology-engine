@@ -1,0 +1,65 @@
+# Digital Physiology Engine — Production stack (Edge/TLS)
+# Usage: docker compose -f deploy/docker-compose.prod.yml up -d
+# Prerequisites: .env with DPE_API_KEY and APP_ENV=production
+
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: ../Dockerfile
+    expose:
+      - "8000"  # Internal only, proxied by Caddy
+    env_file:
+      - path: ../.env
+        required: false  # Config-validates with DOMAIN env var anyway
+    environment:
+      APP_ENV: production
+    # Production-specific uvicorn command with proxy headers and timeouts
+    command: >
+      uvicorn dpe.api.main:app
+      --host 0.0.0.0 --port 8000
+      --proxy-headers --forwarded-allow-ips 172.30.0.2
+      --ws-ping-interval 20 --ws-ping-timeout 20
+      --timeout-keep-alive 5
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 5s
+    volumes:
+      - dpe-data:/app/data
+    restart: unless-stopped
+    networks:
+      prodnet:
+        ipv4_address: 172.30.0.3
+
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"  # HTTP/3 support
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      prodnet:
+        ipv4_address: 172.30.0.2
+
+volumes:
+  dpe-data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  prodnet:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24

@@ -1,0 +1,32 @@
+# Digital Physiology Engine — Edge/TLS Caddyfile for P-1
+# Variable: {$DOMAIN} defaults to localhost for local validation
+# Usage: Caddy will obtain TLS certificates automatically via ACME
+# Note: Rate limiting is NOT implemented (per requirement: no third-party plugin)
+
+{$DOMAIN:localhost} {
+    # Reverse proxy to the FastAPI app (internal network only)
+    reverse_proxy app:8000 {
+        transport http {
+            # WebSocket support
+            write_buffer 1MiB
+        }
+    }
+
+    # Security headers (aligned with app-level CSP but not conflicting)
+    header {
+        # HTTPS enforcement - auto-redirect from HTTP via Caddy's autoHTTPS
+        # HSTS is safe for production with valid certs; Caddy handles redirects
+        Strict-Transport-Security max-age=31536000 includeSubDomains
+        # Content protection
+        X-Content-Type-Options nosniff
+        # Clickjacking protection
+        X-Frame-Options DENY
+        # Referer policy
+        Referrer-Policy strict-origin-when-cross-origin
+        # XSS protection (legacy but still useful)
+        X-XSS-Protection "0"
+    }
+
+    # Gzip compression (Caddy level, duplicates app-level is fine)
+    encode gzip
+}
