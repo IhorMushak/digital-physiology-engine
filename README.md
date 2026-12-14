@@ -100,7 +100,7 @@ uv sync --frozen          # точні версії з uv.lock (рекоменд
 ### Крок 2 — запуск API + Dashboard
 ```bash
 # Варіант A — локально (порт 8014 — LIVE порт проєкту)
-uv run uvicorn dpe.api.main:app --app-dir src --port 8014 --reload
+uv run uvicorn dpe.api.main:app --app-dir src --port 8014 --reload --no-server-header
 
 # Варіант B — через Makefile (порт 8000 за замовчуванням)
 make dev

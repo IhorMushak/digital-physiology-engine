@@ -19,6 +19,7 @@ services:
       uvicorn dpe.api.main:app
       --host 0.0.0.0 --port 8000
       --proxy-headers --forwarded-allow-ips 172.30.0.2
+      --no-server-header
       --ws-ping-interval 20 --ws-ping-timeout 20
       --timeout-keep-alive 5
     healthcheck:

@@ -20,11 +20,22 @@ from typing import Any
 from urllib.parse import urlparse
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import (
+    Depends,
+    FastAPI,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.middleware.base import RequestResponseEndpoint
 
 from dpe.alerts.manager import manager as alert_manager
 from dpe.config import settings
@@ -216,6 +227,18 @@ async def _fetch_live_snapshot_cached(symbol: str = "BTCUSDT") -> dict[str, Any]
         _live_snapshot_cache = data
         _live_snapshot_cache_at = time.monotonic()
         return data
+
+
+# Cache for /tickers: three symbols x two REST calls each = up to six outbound
+# HTTPS requests per call. A short TTL with single-flight keeps concurrent
+# dashboard polls from fanning out into six Binance requests each. Unlike the
+# snapshot cache above, a partially failed (or even empty) payload is cached
+# too, so a Binance outage does not turn every incoming request into a fresh
+# outbound cycle of timeouts.
+_TICKERS_TTL_SECONDS = 5.0
+_tickers_cache: dict[str, Any] = {}
+_tickers_cache_at: float = 0.0
+_tickers_lock = asyncio.Lock()
 
 
 # ── Background ingestion cycle ───────────────────────────────────────────────
@@ -571,12 +594,29 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info("Background ingestion stopped")
 
 
+def _docs_kwargs_for_env() -> dict[str, str | None]:
+    """Docs endpoints per environment.
+
+    The API is a public read-only surface: in production the interactive
+    docs (/docs, /redoc) and the machine-readable schema (/openapi.json)
+    are disabled. Development and staging keep the FastAPI defaults so
+    local dev access is unchanged.
+    """
+    if settings.env == "production":
+        return {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    return {"docs_url": "/docs", "redoc_url": "/redoc", "openapi_url": "/openapi.json"}
+
+
 # Create FastAPI app
+_docs_kwargs = _docs_kwargs_for_env()
 app = FastAPI(
     title="digital-physiology-engine",
     description="AI Market Intelligence System - monitors financial markets as living organisms",
     version="0.1.0",
     lifespan=lifespan,
+    docs_url=_docs_kwargs["docs_url"],
+    redoc_url=_docs_kwargs["redoc_url"],
+    openapi_url=_docs_kwargs["openapi_url"],
 )
 
 # CORS: the dashboard is served from the same origin, so cross-origin access
@@ -590,6 +630,48 @@ if settings.cors_origins:
         allow_headers=["*"],
     )
     logger.info("CORS enabled for origins: %s", ", ".join(settings.cors_origins))
+
+# ── Security headers ─────────────────────────────────────────────────────────
+#
+# Applied to every HTTP response. The CSP is Report-Only on purpose: the
+# dashboard and support page still use inline <script>/<style> and the
+# jsdelivr CDN (Chart.js, Bootstrap), so an enforcing policy needs a
+# dedicated frontend slice first.
+_CSP_REPORT_ONLY = (
+    "default-src 'self'; "
+    "script-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'; "
+    "style-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'; "
+    "img-src 'self' data:; "
+    "connect-src 'self' ws: wss:; "
+    "font-src 'self' data:; "
+    "frame-ancestors 'self'; "
+    "base-uri 'self'; "
+    "form-action 'self'"
+)
+_HSTS_HEADER = "max-age=31536000; includeSubDomains"
+
+
+@app.middleware("http")
+async def security_headers_middleware(
+    request: Request, call_next: RequestResponseEndpoint
+) -> Response:
+    """Attach hardening headers to every HTTP response."""
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Content-Security-Policy-Report-Only"] = _CSP_REPORT_ONLY
+    # HSTS only makes sense on https. With uvicorn --proxy-headers (see
+    # deploy/docker-compose.prod.yml) scope scheme already reflects
+    # X-Forwarded-Proto for trusted proxies.
+    if request.url.scheme == "https":
+        response.headers["Strict-Transport-Security"] = _HSTS_HEADER
+    # Neutral server header instead of the framework/version banner
+    # (uvicorn keeps the app-provided value when present).
+    response.headers["Server"] = "dpe"
+    return response
+
 
 # Mount static files for dashboard if directory exists
 if _STATIC_DIR.exists():
@@ -1049,9 +1131,12 @@ async def get_support() -> dict[str, Any]:
     }
 
 
-@app.get("/tickers")
-async def get_tickers() -> dict[str, Any]:
-    """Multi-symbol live tickers for BTC/ETH/SOL via Binance (public, no auth)."""
+async def _fetch_tickers() -> dict[str, Any]:
+    """Fetch multi-symbol live tickers for BTC/ETH/SOL from Binance.
+
+    Never raises. The payload shape (including per-symbol error entries)
+    is exactly what GET /tickers returns - cached or not.
+    """
     symbols = ["BTCUSDT", "ETHUSDT", "SOLUSDT"]
     out: dict[str, Any] = {}
     try:
@@ -1100,6 +1185,38 @@ async def get_tickers() -> dict[str, Any]:
     except Exception as e:
         logger.warning(f"get_tickers failed: {e}")
     return out
+
+
+async def _get_tickers_cached() -> dict[str, Any]:
+    """Return the tickers payload, refetching it at most every TTL seconds.
+
+    Single-flight: concurrent callers share one outbound cycle. The result is
+    cached unconditionally (even when Binance returned errors for every
+    symbol) so an unreachable Binance is hit at most once per TTL instead of
+    once per incoming request. Freshness is tracked via ``_tickers_cache_at``
+    (a stored timestamp > 0) rather than dict truthiness, so an empty payload
+    from a total Binance outage is still served from cache within the TTL.
+    """
+    global _tickers_cache, _tickers_cache_at
+
+    now = time.monotonic()
+    if _tickers_cache_at > 0 and (now - _tickers_cache_at) < _TICKERS_TTL_SECONDS:
+        return _tickers_cache
+
+    async with _tickers_lock:
+        now = time.monotonic()
+        if _tickers_cache_at > 0 and (now - _tickers_cache_at) < _TICKERS_TTL_SECONDS:
+            return _tickers_cache
+        data = await _fetch_tickers()
+        _tickers_cache = data
+        _tickers_cache_at = time.monotonic()
+        return data
+
+
+@app.get("/tickers")
+async def get_tickers() -> dict[str, Any]:
+    """Multi-symbol live tickers for BTC/ETH/SOL via Binance (public, no auth)."""
+    return await _get_tickers_cached()
 
 
 def _build_causal_history(

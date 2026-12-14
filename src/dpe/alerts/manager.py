@@ -28,6 +28,23 @@ from dpe.models import (
 logger = logging.getLogger(__name__)
 
 
+def _webhook_url_host(url: str) -> str:
+    """Reduce a webhook URL to ``scheme://hostname`` for safe logging.
+
+    Webhook URLs (Discord in particular) carry a bearer token in their path,
+    so the full URL must never reach logs or error strings. The returned
+    value contains no path, query, userinfo or port.
+    """
+    try:
+        parsed = urlparse(url.strip())
+        host = (parsed.hostname or "").lower().rstrip(".")
+        if not host:
+            return "<invalid-webhook-url>"
+        return f"{(parsed.scheme or 'https').lower()}://{host}"
+    except Exception:
+        return "<invalid-webhook-url>"
+
+
 def _is_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     """True when the IP address must not be reached by a webhook."""
     if ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_reserved:
@@ -589,8 +606,11 @@ class AlertManager:
                 for url in generic_urls:
                     if not await _is_safe_webhook_url_resolved(url):
                         last_error = "blocked unsafe url"
+                        # Log the host only - the URL carries the bearer token.
                         logger.warning(
-                            "blocked unsafe webhook url %s for alert %s", url, alert.alert_id
+                            "blocked unsafe webhook url %s for alert %s",
+                            _webhook_url_host(url),
+                            alert.alert_id,
                         )
                         continue
                     try:
@@ -598,17 +618,32 @@ class AlertManager:
                         if resp.status_code < 400:
                             delivered_any = True
                         else:
-                            last_error = f"webhook {url} returned {resp.status_code}"
-                            logger.error(last_error)
+                            # delivery_error is public (GET /alerts): no URL,
+                            # no path, no token - only the status code.
+                            last_error = f"webhook returned HTTP {resp.status_code}"
+                            logger.error(
+                                "webhook %s returned HTTP %s for alert %s",
+                                _webhook_url_host(url),
+                                resp.status_code,
+                                alert.alert_id,
+                            )
                     except Exception as e:
-                        last_error = str(e)
-                        logger.error("webhook dispatch failed for %s: %s", url, e)
+                        # str(e) may embed the full URL - log/keep the class only.
+                        last_error = f"webhook request failed ({type(e).__name__})"
+                        logger.error(
+                            "webhook dispatch failed for %s for alert %s: %s",
+                            _webhook_url_host(url),
+                            alert.alert_id,
+                            type(e).__name__,
+                        )
 
                 for url in discord_urls:
                     if not await _is_safe_webhook_url_resolved(url):
                         last_error = "blocked unsafe url"
                         logger.warning(
-                            "blocked unsafe discord url %s for alert %s", url, alert.alert_id
+                            "blocked unsafe discord url %s for alert %s",
+                            _webhook_url_host(url),
+                            alert.alert_id,
                         )
                         continue
                     try:
@@ -620,14 +655,24 @@ class AlertManager:
                         if resp.status_code < 400:
                             delivered_any = True
                         else:
-                            last_error = f"discord webhook {url} returned {resp.status_code}"
-                            logger.error(last_error)
+                            last_error = f"discord webhook returned HTTP {resp.status_code}"
+                            logger.error(
+                                "discord webhook %s returned HTTP %s for alert %s",
+                                _webhook_url_host(url),
+                                resp.status_code,
+                                alert.alert_id,
+                            )
                     except Exception as e:
-                        last_error = str(e)
-                        logger.error("discord webhook dispatch failed for %s: %s", url, e)
+                        last_error = f"discord webhook request failed ({type(e).__name__})"
+                        logger.error(
+                            "discord webhook dispatch failed for %s for alert %s: %s",
+                            _webhook_url_host(url),
+                            alert.alert_id,
+                            type(e).__name__,
+                        )
         except Exception as e:
-            last_error = str(e)
-            logger.error("Alert dispatch outer error: %s", e)
+            last_error = f"webhook request failed ({type(e).__name__})"
+            logger.error("Alert dispatch outer error: %s", type(e).__name__)
 
         alert.delivered = delivered_any
         alert.delivery_error = last_error if not delivered_any else None
