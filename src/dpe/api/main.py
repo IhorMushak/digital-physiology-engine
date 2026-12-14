@@ -38,6 +38,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.base import RequestResponseEndpoint
 
 from dpe.alerts.manager import manager as alert_manager
+from dpe.api.ratelimit import RateLimiter, RateLimitMiddleware
 from dpe.config import settings
 from dpe.ingestion.accumulator import DataAccumulator
 from dpe.ingestion.ws_manager import ws_manager
@@ -630,6 +631,18 @@ if settings.cors_origins:
         allow_headers=["*"],
     )
     logger.info("CORS enabled for origins: %s", ", ".join(settings.cors_origins))
+
+# ── Rate limiting (R-1) ──────────────────────────────────────────────────────
+#
+# Added BEFORE the security-headers middleware below: Starlette runs the
+# last-added middleware first, so the headers wrapper stays OUTSIDE and every
+# 429 short-circuit response still passes through it and carries the
+# hardening headers (single source of truth; covered by tests).
+rate_limiter = RateLimiter(
+    enabled_fn=lambda: settings.rate_limit.enabled,
+    trusted_proxies=tuple(settings.rate_limit.trusted_proxies),
+)
+app.add_middleware(RateLimitMiddleware, limiter=rate_limiter)
 
 # ── Security headers ─────────────────────────────────────────────────────────
 #

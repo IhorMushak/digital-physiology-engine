@@ -79,3 +79,13 @@ alerts:
   min_interval_seconds: 300
   webhook_url: ""
   discord_webhook: ""
+
+# App-level rate limiting (R-1). Per-IP token buckets; the per-class budgets
+# are code constants in src/dpe/api/ratelimit.py and are intentionally not
+# configurable here. trusted_proxies: direct peers whose X-Forwarded-For may
+# be trusted (172.30.0.2 = the Caddy IP from the production compose network).
+rate_limit:
+  enabled: true
+  trusted_proxies:
+    - 127.0.0.1
+    - 172.30.0.2

@@ -216,6 +216,40 @@ class AlertsConfig(BaseModel):
     discord_webhook: str = ""
 
 
+class RateLimitConfig(BaseModel):
+    """App-level rate limiting (R-1).
+
+    Budgets themselves are code constants in ``dpe.api.ratelimit`` and are
+    intentionally not configurable here; only the switch and the proxy trust
+    list are operational knobs. ``trusted_proxies`` lists the direct peers
+    whose ``X-Forwarded-For`` header may be trusted (e.g. the Caddy IP from
+    the production compose network).
+    """
+
+    enabled: bool = True
+    trusted_proxies: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["127.0.0.1", "172.30.0.2"]
+    )
+
+    @field_validator("trusted_proxies", mode="before")
+    @classmethod
+    def _parse_trusted_proxies(cls, value: Any) -> Any:
+        """Accept a JSON list or a comma-separated string from the environment."""
+        if not isinstance(value, str):
+            return value
+        raw = value.strip()
+        if not raw:
+            return []
+        if raw.startswith("["):
+            try:
+                parsed = yaml.safe_load(raw) if yaml is not None else None
+            except Exception:
+                parsed = None
+            if isinstance(parsed, list):
+                return [str(item).strip() for item in parsed if str(item).strip()]
+        return [item.strip() for item in raw.split(",") if item.strip()]
+
+
 class CompositeWeights(BaseModel):
     """Weights for composite score calculation.
 
@@ -282,6 +316,7 @@ class Settings(BaseSettings):
     state_machine: StateMachineConfig = Field(default_factory=StateMachineConfig)
     composite_weights: CompositeWeights = Field(default_factory=CompositeWeights)
     alerts: AlertsConfig = Field(default_factory=AlertsConfig)
+    rate_limit: RateLimitConfig = Field(default_factory=RateLimitConfig)
 
     # Direct env overrides
     env: Literal["development", "staging", "production"] = "development"
