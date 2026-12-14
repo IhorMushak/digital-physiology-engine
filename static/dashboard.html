@@ -1606,13 +1606,14 @@
     }
 
     let ws;
+    let wsReconnectDelay = 3000;
     function connectWS(){
         try{
             const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
             ws = new WebSocket(`${proto}//${location.host}/ws/vital_signs`);
             const statusEl = document.getElementById('ws-status');
             statusEl.textContent = t('status_connecting');
-            ws.onopen = () => { statusEl.textContent = t('status_connected'); statusEl.className = 'badge badge-ok'; };
+            ws.onopen = () => { statusEl.textContent = t('status_connected'); statusEl.className = 'badge badge-ok'; wsReconnectDelay = 3000; };
             ws.onmessage = (ev) => {
                 try{
                     const msg = JSON.parse(ev.data);
@@ -1624,7 +1625,7 @@
                     }
                 }catch(e){ console.error(e); }
             };
-            ws.onclose = () => { statusEl.textContent = t('status_disconnected'); statusEl.className = 'badge badge-warn'; setTimeout(connectWS, 3000); };
+            ws.onclose = () => { statusEl.textContent = t('status_disconnected'); statusEl.className = 'badge badge-warn'; const delay = wsReconnectDelay; wsReconnectDelay = Math.min(wsReconnectDelay * 2, 30000); setTimeout(connectWS, delay); };
             ws.onerror = () => { statusEl.textContent = t('status_error'); statusEl.className = 'badge badge-danger'; };
         }catch(e){ console.error('WS connect failed', e); }
     }

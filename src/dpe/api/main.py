@@ -1555,59 +1555,128 @@ async def post_alerts_test(
 # ── WebSocket Endpoint ─────────────────────────────────────────────────────
 
 
+_WS_MAX_CONNECTIONS = 200
+_WS_MAX_PER_IP = 5
+_WS_SEND_TIMEOUT_SECONDS = 5.0
+_ws_connections: set[WebSocket] = set()
+_ws_connections_by_key: dict[str, set[WebSocket]] = {}
+
+
+def _ws_origin_allowed(websocket: WebSocket) -> bool:
+    """Same-origin check for the WebSocket handshake (W-1).
+
+    Browser clients always send Origin; non-browser clients without one and
+    cross-site pages are rejected. Default ports are normalized so that
+    ``https://example.com`` matches a bare ``example.com`` Host header.
+    """
+    origin = websocket.headers.get("origin", "")
+    host_header = websocket.headers.get("host", "")
+    if not origin or not host_header:
+        return False
+    try:
+        parsed = urlparse(origin)
+        if parsed.scheme not in ("http", "https"):
+            return False
+        host_parsed = urlparse(f"//{host_header}")
+        origin_host = (parsed.hostname or "").lower()
+        host_host = (host_parsed.hostname or "").lower()
+        if not origin_host or origin_host != host_host:
+            return False
+
+        def _effective_port(scheme: str, port: int | None) -> int:
+            if port is not None:
+                return port
+            return 443 if scheme in ("https", "wss") else 80
+
+        return _effective_port(parsed.scheme, parsed.port) == _effective_port(
+            parsed.scheme, host_parsed.port
+        )
+    except Exception:
+        return False
+
+
+async def _ws_send_json(websocket: WebSocket, payload: Any) -> bool:
+    """Send one message, giving up on a client that does not drain."""
+    try:
+        await asyncio.wait_for(websocket.send_json(payload), timeout=_WS_SEND_TIMEOUT_SECONDS)
+    except TimeoutError:
+        return False
+    return True
+
+
 @app.websocket("/ws/vital_signs")
 async def websocket_vital_signs(websocket: WebSocket) -> None:
     """WebSocket endpoint for real-time vital signs."""
-    await websocket.accept()
+    if not _ws_origin_allowed(websocket):
+        await websocket.close(code=1008, reason="origin not allowed")
+        return
+    client_key = rate_limiter.client_key(websocket.scope)
+    # Check-and-register with no await in between, so concurrent handshakes
+    # cannot race past the caps inside this event loop.
+    if (
+        len(_ws_connections) >= _WS_MAX_CONNECTIONS
+        or len(_ws_connections_by_key.get(client_key, ())) >= _WS_MAX_PER_IP
+    ):
+        await websocket.close(code=1013, reason="too many connections")
+        return
+    _ws_connections.add(websocket)
+    _ws_connections_by_key.setdefault(client_key, set()).add(websocket)
     try:
+        await websocket.accept()
         while True:
             # Send vital signs data periodically
             if last_vital_signs:
-                await websocket.send_json(
-                    {
-                        "type": "vital_signs",
-                        "data": {
-                            "liquidity": {
-                                "name": last_vital_signs.liquidity.name,
-                                "score": last_vital_signs.liquidity.score,
-                                "label": last_vital_signs.liquidity.label,
-                            },
-                            "volatility": {
-                                "name": last_vital_signs.volatility.name,
-                                "score": last_vital_signs.volatility.score,
-                                "label": last_vital_signs.volatility.label,
-                            },
-                            "stress": {
-                                "name": last_vital_signs.stress.name,
-                                "score": last_vital_signs.stress.score,
-                                "label": last_vital_signs.stress.label,
-                            },
-                            "leverage": {
-                                "name": last_vital_signs.leverage.name,
-                                "score": last_vital_signs.leverage.score,
-                                "label": last_vital_signs.leverage.label,
-                            },
-                            "fear": {
-                                "name": last_vital_signs.fear.name,
-                                "score": last_vital_signs.fear.score,
-                                "label": last_vital_signs.fear.label,
-                            },
-                            "activity": {
-                                "name": last_vital_signs.activity.name,
-                                "score": last_vital_signs.activity.score,
-                                "label": last_vital_signs.activity.label,
-                            },
+                payload = {
+                    "type": "vital_signs",
+                    "data": {
+                        "liquidity": {
+                            "name": last_vital_signs.liquidity.name,
+                            "score": last_vital_signs.liquidity.score,
+                            "label": last_vital_signs.liquidity.label,
                         },
-                        "timestamp": last_vital_signs.timestamp,
-                    }
-                )
+                        "volatility": {
+                            "name": last_vital_signs.volatility.name,
+                            "score": last_vital_signs.volatility.score,
+                            "label": last_vital_signs.volatility.label,
+                        },
+                        "stress": {
+                            "name": last_vital_signs.stress.name,
+                            "score": last_vital_signs.stress.score,
+                            "label": last_vital_signs.stress.label,
+                        },
+                        "leverage": {
+                            "name": last_vital_signs.leverage.name,
+                            "score": last_vital_signs.leverage.score,
+                            "label": last_vital_signs.leverage.label,
+                        },
+                        "fear": {
+                            "name": last_vital_signs.fear.name,
+                            "score": last_vital_signs.fear.score,
+                            "label": last_vital_signs.fear.label,
+                        },
+                        "activity": {
+                            "name": last_vital_signs.activity.name,
+                            "score": last_vital_signs.activity.score,
+                            "label": last_vital_signs.activity.label,
+                        },
+                    },
+                    "timestamp": last_vital_signs.timestamp,
+                }
             else:
-                await websocket.send_json(
-                    {"type": "heartbeat", "timestamp": datetime.now().timestamp() * 1000}
-                )
+                payload = {"type": "heartbeat", "timestamp": datetime.now().timestamp() * 1000}
+            if not await _ws_send_json(websocket, payload):
+                logger.warning("websocket client send timed out; disconnecting")
+                break
             await asyncio.sleep(1)  # Update every second
     except WebSocketDisconnect:
         logger.info("WebSocket client disconnected")
+    finally:
+        _ws_connections.discard(websocket)
+        peers = _ws_connections_by_key.get(client_key)
+        if peers is not None:
+            peers.discard(websocket)
+            if not peers:
+                del _ws_connections_by_key[client_key]
 
 
 # ── Dashboard ───────────────────────────────────────────────────────────────

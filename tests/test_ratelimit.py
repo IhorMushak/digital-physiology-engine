@@ -366,9 +366,12 @@ def test_disabled_flag_passes_everything_through(client, monkeypatch):
 def test_ws_connect_budget_closes_1008_before_accept(client, monkeypatch):
     _shrink(monkeypatch, "ws-connect", burst=3)
     for _ in range(3):
-        with client.websocket_connect("/ws/vital_signs"):
+        with client.websocket_connect("/ws/vital_signs", headers={"Origin": "http://testserver"}):
             pass  # accepted and closed cleanly
-    with pytest.raises(WebSocketDisconnect) as exc, client.websocket_connect("/ws/vital_signs"):
+    with (
+        pytest.raises(WebSocketDisconnect) as exc,
+        client.websocket_connect("/ws/vital_signs", headers={"Origin": "http://testserver"}),
+    ):
         pass
     assert exc.value.code == 1008
 
