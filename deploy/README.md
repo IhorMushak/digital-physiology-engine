@@ -22,6 +22,7 @@
    #   APP_ENV=production
    #   DPE_API_KEY=<your-secure-api-key>  # Required for POST /alerts/test
    #   DOMAIN=your.domain.com
+   #   DPE_RATE_LIMIT__TRUSTED_PROXIES=127.0.0.1,172.30.0.2  # Caddy IP included
    ```
 
 3. **Deploy the stack**:
@@ -46,6 +47,8 @@
 | `DPE_API_KEY` | Recommended | empty | API authentication key |
 | `APP_ENV` | Yes (prod) | `development` | Environment override |
 | `DPE_DB_PATH` | No | `data/dpe.db` | SQLite path |
+| `DPE_RATE_LIMIT__ENABLED` | No | `true` | App-level per-IP token buckets (R-1); disable only for trusted local runs |
+| `DPE_RATE_LIMIT__TRUSTED_PROXIES` | Yes (prod) | `127.0.0.1,172.30.0.2` | Direct peers whose X-Forwarded-For may be trusted; must include the Caddy IP (172.30.0.2) |
 
 ## Services
 
@@ -65,5 +68,5 @@ docker compose -f deploy/docker-compose.prod.yml up -d
 
 - **Caddy auto-HTTPS**: Uses Let's Encrypt for certificate management
 - **HTTP/3 support**: Enabled via UDP 443 listener
-- **Rate limiting**: Not implemented at Caddy level (per design); consider app-level implementation or future Caddy plugin
+- **Rate limiting**: enforced in the app (R-1 per-IP token buckets, see the budgets in `docs/GUIDE.md`); no Caddy plugin is used per design
 - **Static file serving**: `/static/` is served by the FastAPI app, Caddy proxies all requests to app service

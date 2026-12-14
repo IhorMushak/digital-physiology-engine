@@ -4,7 +4,7 @@
 
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115-green)
-![Tests 220 passed](https://img.shields.io/badge/tests-220%20passed-brightgreen)
+![Tests 275 passed](https://img.shields.io/badge/tests-275%20passed-brightgreen)
 ![mypy strict](https://img.shields.io/badge/mypy-strict%20clean-brightgreen)
 ![ruff](https://img.shields.io/badge/ruff-clean-brightgreen)
 ![License MIT](https://img.shields.io/badge/license-MIT-blue)
@@ -151,7 +151,7 @@ curl -s -X POST $BASE/alerts/test | jq
 # {"alert_id":"...","rule_id":"test","severity":"INFO","title":"Test Alert",...}
 
 # З API-ключем:
-# DPE_API_KEY=secret uv run uvicorn dpe.api.main:app --app-dir src --port 8014
+# DPE_API_KEY=secret uv run uvicorn dpe.api.main:app --app-dir src --port 8014 --no-server-header
 curl -s -X POST $BASE/alerts/test -H "X-API-Key: secret" | jq
 
 # Live tickers (Binance, без auth)
@@ -430,7 +430,7 @@ ALERT_WEBHOOK_URL=https://hooks.slack.com/services/XXX/YYY/ZZZ
 ALERT_DISCORD_WEBHOOK=https://discord.com/api/webhooks/XXX/YYY
 
 # Перезапусти
-uv run uvicorn dpe.api.main:app --app-dir src --port 8014 --reload
+uv run uvicorn dpe.api.main:app --app-dir src --port 8014 --reload --no-server-header
 
 # Тест
 curl -X POST http://localhost:8014/alerts/test
@@ -448,8 +448,8 @@ curl -X POST http://localhost:8014/alerts/test -H "X-API-Key: $DPE_API_KEY" | jq
 |---|---|
 | `make install` / `uv sync --frozen` | Встановити залежності за `uv.lock` |
 | `make dev` | Запуск з reload на 8000 (`dpe.api.main:app`) |
-| `uv run uvicorn dpe.api.main:app --app-dir src --port 8014 --reload` | Запуск на 8014 (LIVE) |
-| `make test` / `uv run pytest -v` | 220 тестів (pytest + pytest-asyncio) |
+| `uv run uvicorn dpe.api.main:app --app-dir src --port 8014 --reload --no-server-header` | Запуск на 8014 (LIVE) |
+| `make test` / `uv run pytest -v` | 275 тестів (pytest + pytest-asyncio) |
 | `make test-cov` | З покриттям |
 | `make lint` | `ruff check src/ tests/` |
 | `make lint-fix` | `ruff check --fix` |
@@ -461,10 +461,10 @@ curl -X POST http://localhost:8014/alerts/test -H "X-API-Key: $DPE_API_KEY" | jq
 | `make clean` | Видалити `__pycache__`, `.mypy_cache` тощо |
 
 ```bash
-uv run pytest -q                    # 220 passed
+uv run pytest -q                    # 275 passed
 uv run ruff check src/ tests/       # All checks passed
 uv run ruff format --check src/ tests/
-uv run mypy src/                    # Success: no issues found in 24 source files
+uv run mypy src/                    # Success: no issues found in 25 source files
 docker compose up --build           # http://localhost:8000
 ```
 
@@ -497,12 +497,30 @@ docker compose up --build           # http://localhost:8000
 - ✅ Валідація всіх входів через Pydantic (`Field(ge/le)`, `Query(ge/le)`)
 - ✅ Жодних фейкових ринкових даних: OI береться з реального `openInterest` і попереднього
   запису в БД; без попереднього вимірювання зміна OI **не** повідомляється
+- ✅ **Rate limiting на REST і WebSocket** — app-level token buckets per endpoint-клас
+  (`src/dpe/api/ratelimit.py`): 429 + `Retry-After`, WS-коннект закривається з 1008; увімкнено
+  за дефолтом, вимикається лише `DPE_RATE_LIMIT__ENABLED=false`
+- ✅ **Webhook-и не потрапляють у `delivery_error` і логи** — у публічній помилці лише код
+  HTTP; у логах — тільки `scheme://host` без path/токена
+- ✅ **Security-заголовки на всіх HTTP-відповідях** — CSP (Report-Only), `nosniff`,
+  `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`; HSTS — лише для https
+- ✅ **Docs вимкнено в production** — при `APP_ENV=production` `/docs`, `/redoc` і
+  `/openapi.json` не існують
+- ✅ **WebSocket**: same-origin handshake (відсутній/чужий `Origin` → 1008), капі 200
+  з'єднань глобально і 5 на IP (1013), send-timeout 5 с
+- ✅ **Ротація секретів без вікна простою** — dual-slot webhook-и (`DPE_ALERTS__WEBHOOK_URLS`,
+  `DPE_ALERTS__DISCORD_WEBHOOKS`) поряд із singular; runbook — `docs/GUIDE.md` §5.3
+- ✅ **Production edge** — Caddy з auto-TLS + `deploy/docker-compose.prod.yml`: app не
+  публікує порт, лише внутрішня мережа; runbook — [`deploy/README.md`](deploy/README.md)
 
-**MEDIUM — залишились (не блокують MVP):**
-- Rate limiting на REST/WebSocket (рекомендовано перед production)
-- Dashboard auth (зараз публічний, для MVP — internal network)
-- Secrets rotation для webhook URLs
-- TLS termination перед production (зараз HTTP за reverse proxy)
+**Рішення щодо доступу:** публічний read-only API **без auth**; під ключем (`X-API-Key`) лише
+`POST /alerts/test`. Dashboard/API-токени — на Pro-рівні (L3).
+
+**Лишається owner-дією перед публічним інстансом:**
+- домен + DNS + VPS, `DOMAIN` / `APP_ENV=production` / `DPE_API_KEY` / sponsor-секрети в `.env`
+- підтвердження на прод-стенді: 429 від rate limiter, TLS/HSTS, доставка alerts на ротаційних
+  webhook-ах, `/static/support.html` у сконфігурованому стані
+- фактична ротація робочих webhook-ів і `DPE_API_KEY` (механізм уже в коді)
 
 ---
 
@@ -597,9 +615,14 @@ digital-physiology-engine/
 │   ├── ARCHITECTURE.md       # повна архітектура (mermaid діаграми)
 │   └── state/PROJECT_STATE.md # стан проєкту, завершені задачі, рішення
 ├── config/
-│   └── settings.yaml         # thresholds, state machine, symbols
+│   └── settings.yaml         # thresholds, state machine, symbols, alerts, rate_limit
+├── deploy/
+│   ├── Caddyfile             # production edge: auto-TLS, reverse-proxy на app:8000
+│   ├── docker-compose.prod.yml # app (expose) + caddy (80/443) у внутрішній мережі
+│   └── README.md             # production runbook (DNS, VPS, .env, запуск)
 ├── static/
-│   └── dashboard.html        # Bootstrap + Chart.js dashboard
+│   ├── dashboard.html        # Bootstrap + Chart.js dashboard
+│   └── support.html          # сторінка підтримки (Ko-fi / BTC, бюджет, дисклеймери)
 ├── src/dpe/
 │   ├── __init__.py
 │   ├── main.py               # package-level docstring; app entrypoint is api/main.py
@@ -625,9 +648,10 @@ digital-physiology-engine/
 │   ├── alerts/
 │   │   └── manager.py        # AlertManager + SSRF + dispatch
 │   ├── api/
-│   │   └── main.py           # FastAPI: 12 GET + 1 POST REST + 1 WS + dashboard
+│   │   ├── main.py           # FastAPI: 12 GET + 1 POST REST + 1 WS + dashboard
+│   │   └── ratelimit.py      # app-level token buckets (R-1): 429 + Retry-After
 │   └── dashboard/            # (static обслуговується з /static)
-├── tests/                    # 220 тести
+├── tests/                    # 275 тестів
 │   ├── test_api.py           # health, symbols, vital_signs, state, alerts, ws
 │   ├── test_alerts.py        # check, dispatch, cooldown
 │   ├── test_background_ingestion.py # background history writer
@@ -657,7 +681,7 @@ digital-physiology-engine/
 |---|---|
 | `Address already in use :8014` | `fuser -k 8014/tcp` або `lsof -i :8014` → `kill -9 <pid>`; або запусти на іншому порті `--port 8015` |
 | `DB path error` / `no such table` | `DB_PATH` має вказувати на існуючу директорію: `mkdir -p data && ls data/dpe.db`; WAL створюється автоматично |
-| `ModuleNotFoundError: dpe` | Запускай з `--app-dir src`: `uv run uvicorn dpe.api.main:app --app-dir src --port 8014` |
+| `ModuleNotFoundError: dpe` | Запускай з `--app-dir src`: `uv run uvicorn dpe.api.main:app --app-dir src --port 8014 --no-server-header` |
 | `uv: command not found` | `curl -LsSf https://astral.sh/uv/install.sh \| sh` + `source ~/.bashrc` |
 | BIOSCRIBE / ingestion не стартує | Окремий ingestion-процес не потрібен: перевір `curl -s http://localhost:8014/health \| jq` — `last_vital_signs_update` має оновлюватись (background-цикл у lifespan FastAPI); логи циклу — у stdout `uvicorn` |
 | Webhook не доставляється | `curl http://localhost:8014/alerts?limit=5 | jq '.[].delivery_error'` — перевір `blocked unsafe url` / `no webhook configured` |

@@ -159,7 +159,35 @@ The narrative engine combines the current state and composite score with the vit
 | `rule_vital_fear_high` | fear > 80 |
 | `rule_vital_liquidity_critical` | liquidity > 80 |
 
-Rule evaluation supports a per-rule cooldown (default 300 seconds) and keeps up to 1000 alert events in memory. Rules are evaluated by the background cycle right after the history is persisted (`5b72011`), so a running instance notifies even when no dashboard is attached, and they are still evaluated on `GET /vital_signs` and `GET /state`. The per-rule cooldown of the shared `AlertManager` deduplicates the two paths. Dispatch is asynchronous, never raises to the caller, and can target a generic webhook and a Discord webhook. Before every request, the SSRF guard applies static URL validation and DNS resolution, rejecting loopback, private, link-local, reserved, metadata and other unsafe targets. Redirects are disabled. Public alert responses redact `webhook_url`.
+Rule evaluation supports a per-rule cooldown (default 300 seconds) and keeps up to 1000 alert events in memory. Rules are evaluated by the background cycle right after the history is persisted (`5b72011`), so a running instance notifies even when no dashboard is attached, and they are still evaluated on `GET /vital_signs` and `GET /state`. The per-rule cooldown of the shared `AlertManager` deduplicates the two paths. Dispatch is asynchronous, never raises to the caller, and can target a generic webhook and a Discord webhook. Before every request, the SSRF guard applies static URL validation and DNS resolution, rejecting loopback, private, link-local, reserved, metadata and other unsafe targets. Redirects are disabled. Public alert responses redact `webhook_url`; the same redaction is applied at the source, so `delivery_error` and the dispatch logs contain only the HTTP status and a `scheme://host` form — never the webhook path or token (`6a02411`).
+
+Dispatch targets are resolved in a fixed order: a rule-specific URL wins outright, then a per-alert override, and otherwise the singular global value plus every entry of the rotation lists `webhook_urls` / `discord_webhooks` (JSON or comma-separated, deduplicated). The dual-slot lists allow a webhook to be rotated without a delivery gap: add the new URL, verify delivery, then revoke the old one (`01cc35b`).
+
+### 2.3 API hardening layer (`src/dpe/api/ratelimit.py`)
+
+`RateLimitMiddleware` is a pure-ASGI middleware that runs in front of the FastAPI app and keeps
+per-client token buckets for both HTTP requests and the WebSocket handshake. Every request spends
+one token of its endpoint class and one token of the shared `global` bucket; the WebSocket
+handshake spends only its `ws-connect` budget. Buckets refill at `sustained / window` tokens per
+second and hold `burst` tokens instantaneously.
+
+| Class | Endpoints | Sustained | Burst |
+|-------|-----------|-----------|-------|
+| `cheap` | remaining GET routes (e.g. `/health`, `/symbols`, `/alerts`) | 120 / 60 s | 30 |
+| `read-light` | `/vital_signs`, `/state` | 60 / 60 s | 20 |
+| `expensive` | `/tickers`, `/narrative`, `/causal_graph`, `/vital_signs/history`, `/state/history` | 60 / 60 s | 15 |
+| `mutate` | `POST /alerts/test` | 5 / 60 s | 2 |
+| `ws-connect` | `/ws/vital_signs` handshake | 30 / 60 s | 10 |
+| `global` | all HTTP requests together | 300 / 60 s | 60 |
+
+An exhausted budget returns `429` with a `Retry-After` header; the WebSocket handshake is closed
+with code `1008`. `expensive` routes additionally pass a concurrency semaphore (4) that caps the
+number of simultaneous downstream (Binance/LLM) calls. The client key is the direct peer address;
+`X-Forwarded-For` is honoured only when the peer itself is a configured trusted proxy, in which
+case the rightmost non-trusted, IP-valid entry is used (malformed input falls back to the peer).
+Idle buckets are evicted, so the bucket map cannot grow without bound. The limiter is enabled by
+default and can be switched off with `DPE_RATE_LIMIT__ENABLED=false`; the test suite opts out by
+default through `tests/conftest.py` (`de5622b`).
 
 ---
 
@@ -200,6 +228,13 @@ The cycle runs independently of external HTTP traffic. `GET /vital_signs` and `G
 
 `_fetch_live_snapshot_cached()` keeps the market snapshot in memory. Its TTL equals `vital_signs.update_interval` by default (minimum 1 s) and it is protected by an `asyncio.Lock`, so frequent dashboard requests do not multiply outbound Binance calls. The background cycle refreshes the cache before each sample and stores the snapshot open interest in the accumulator afterwards, so the next cycles can measure a real OI change; `GET /vital_signs` reuses the same cache when the accumulator has no recent klines.
 
+### 3.3 Tickers cache
+
+`GET /tickers` fetches three symbols with two REST calls each, so an unguarded call would issue up
+to six outbound Binance requests. `_get_tickers_cached()` adds a 5-second TTL cache with a
+single-flight lock: concurrent callers wait for the first fetch instead of starting their own, so
+eight simultaneous dashboard polls produce one upstream fetch (`6a02411`).
+
 ---
 
 ## 4. Storage
@@ -229,7 +264,8 @@ src/dpe/
 ├── models.py                    # shared Pydantic domain/API models and runtime enums
 ├── api/
 │   ├── __init__.py
-│   └── main.py                  # FastAPI app, lifespan, REST, WebSocket, dashboard
+│   ├── main.py                  # FastAPI app, lifespan, REST, WebSocket, dashboard
+│   └── ratelimit.py             # pure-ASGI token buckets per client and endpoint class
 ├── ingestion/
 │   ├── __init__.py
 │   ├── accumulator.py           # SQLite WAL accumulator
@@ -261,7 +297,7 @@ src/dpe/
 The application entrypoint is:
 
 ```bash
-uvicorn dpe.api.main:app --app-dir src
+uvicorn dpe.api.main:app --app-dir src --no-server-header
 ```
 
 `src/dpe/main.py` contains only a package-level docstring and does not start the application. The unused legacy ingestion process was removed in `1099671`; there is no separate ingestion entrypoint.
@@ -337,19 +373,36 @@ graph TB
 
 The container is the current MVP boundary: `Dockerfile` starts `uvicorn dpe.api.main:app`, and `docker-compose.yml` persists the database in the named volume `dpe-data` mounted at `/app/data`. A multi-instance deployment would require replacing the local SQLite file with a shared database and coordinating the background writers.
 
+**Production edge.** A second, optional stack in `deploy/` adds a Caddy reverse proxy in front of the app (`fbfbb2e`):
+
+```mermaid
+graph LR
+    BR["Browser"] -->|443 / 80| CAD["Caddy container<br/>auto-TLS, security headers"]
+    CAD -->|HTTP 8000 (internal network 172.30.0.0/24)| APP["app container<br/>expose 8000 only"]
+    APP --> ACC2[("dpe-data volume")]
+```
+
+`deploy/docker-compose.prod.yml` starts the `app` service with `expose: 8000` only — the app port is never published to the host — and the `caddy` service with `80:80`, `443:443` and `443:443/udp` (HTTP/3). The two services share the bridge network `prodnet` (`172.30.0.0/24`) with static addresses: Caddy `172.30.0.2`, app `172.30.0.3`. Caddy terminates TLS (ACME via `{$DOMAIN}`) and proxies to `app:8000`; the app runs uvicorn with `--proxy-headers --forwarded-allow-ips 172.30.0.2` so that the trusted proxy address matches the rate-limiter configuration. `deploy/README.md` holds the deployment runbook (DNS, firewall, `.env`, start, verification). The domain, DNS records and the VPS itself are still operator work — the repository provides the stack, not the infrastructure.
+
 ---
 
 ## 9. Security Considerations
 
 - Webhook destinations are checked before DNS resolution and again after resolution; unsafe targets are blocked.
 - Redirect following is disabled for webhook requests.
-- Alert history and test-alert responses redact `webhook_url`.
+- Alert history and test-alert responses redact `webhook_url`; the same redaction is applied to `delivery_error` and to the dispatch logs at the source, so webhook URLs and tokens never reach a response or a log line (`6a02411`).
 - `POST /alerts/test` requires `X-API-Key` when `DPE_API_KEY` is configured and is disabled in production without a configured key.
 - CORS is disabled by default and enabled only for explicitly configured origins.
 - Input limits are enforced by FastAPI/Pydantic query and model constraints.
 - Market values are not fabricated when the source data is unavailable.
+- App-level rate limiting protects the public read-only surface: per-client token buckets per endpoint class, `429` with `Retry-After`, a concurrency cap on the expensive routes and a kill switch in the environment (`de5622b`).
+- The WebSocket endpoint enforces a same-origin handshake (missing or foreign `Origin` → close `1008`), caps concurrent connections globally (200) and per client IP (5, close `1013`) and drops clients whose send exceeds 5 seconds; the dashboard reconnects with an exponential backoff from 3 s to 30 s (`58623a0`).
+- Every HTTP response carries `Content-Security-Policy-Report-Only`, `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy` and `Permissions-Policy`; `Strict-Transport-Security` is added only for https requests (`6a02411`).
+- In production (`APP_ENV=production`) the interactive docs and the OpenAPI schema are disabled, so `/docs`, `/redoc` and `/openapi.json` do not exist (`6a02411`).
+- Webhook rotation without a delivery gap is supported by the dual-slot dispatch lists and documented in `docs/GUIDE.md` (§5.3) (`01cc35b`).
+- TLS termination is provided by the Caddy edge of the production stack; the domain, DNS and the host are operator work (`fbfbb2e`).
 
-Rate limiting, production dashboard/API authentication, secret rotation and TLS termination remain deployment work outside the current MVP.
+**Access model.** The public surface is read-only and intentionally unauthenticated; only `POST /alerts/test` is protected by `X-API-Key`. The limits above are the compensating control for the unauthenticated read surface; API tokens for a paid tier remain a future, product-gated decision.
 
 ---
 
@@ -366,5 +419,6 @@ Rate limiting, production dashboard/API authentication, secret rotation and TLS 
 | ADR-007 | Preserve live dashboard details and synchronize accessibility states | Accepted | `static/dashboard.html`; `fbbca06` |
 | ADR-008 | Remove the unused legacy ingestion process | Accepted | legacy ingestion module and its dedicated tests removed; `1099671` |
 | ADR-009 | Give the background cycle ownership of open-interest persistence and alert evaluation | Accepted | `src/dpe/api/main.py` `_run_background_ingestion()`: `store_open_interest` per cycle plus `alert_manager.check()` with async dispatch; REST evaluation kept, per-rule cooldown deduplicates; `5b72011` |
+| ADR-010 | Serve a public read-only API without authentication, compensated by app-level rate limiting and a Caddy TLS edge | Accepted | `src/dpe/api/ratelimit.py` (per-client token buckets, `429` + `Retry-After`, concurrency cap on expensive routes, env kill switch) and `deploy/` (Caddy auto-TLS, app port published only internally); `de5622b`, `fbfbb2e` |
 
 The ADR table records decisions implemented in the current codebase. It does not claim separate ADR documents or dates that are not present in the repository.

@@ -69,20 +69,20 @@ uv sync --frozen
 # 5. (опційно) Встанови пакет у editable режимі
 uv pip install -e .
 
-# 6. Запусти тести — має бути 220 passed
+# 6. Запусти тести — має бути 275 passed
 uv run pytest -v
 # або
 make test
 
 # Очікуваний вивід:
-# 220 passed, 271 warnings in ~3s
+# 275 passed, 291 warnings in ~5s
 # warnings — DeprecationWarning для datetime.utcnow() (не критично)
 
 # 7. Перевір лінт, форматування та типи
 uv run ruff check src/ tests/
 uv run ruff format --check src/ tests/
 uv run mypy src/
-# → All checks passed! / 36 files already formatted / Success: no issues found
+# → All checks passed! / 41 files already formatted / Success: no issues found
 ```
 
 **Що відбувається при `uv sync`:**
@@ -151,7 +151,7 @@ http://localhost:8000
 
 ```bash
 make install   # uv sync --frozen
-make dev       # uv run uvicorn dpe.api.main:app --reload --port 8000
+make dev       # uv run uvicorn dpe.api.main:app --reload --port 8000 --no-server-header
 make run       # docker compose up
 make test      # pytest -v
 make lint      # ruff check
@@ -168,6 +168,76 @@ make clean     # видалити __pycache__
 | **C make dev** | 8000 | `make dev` | Швидкий старт без ручного набору |
 
 > Усі 3 способи запускають **той самий FastAPI app** (`src/dpe/api/main.py`). Різниця лише в порті та способі ізоляції.
+
+### Production-варіант — Caddy edge (prod-compose)
+
+Для публічного інстансу є окремий стек (`deploy/`): **Caddy** (TLS + reverse-proxy) перед
+FastAPI-контейнером. App **не публікує порт** — лише `expose: 8000` у внутрішній мережі
+`172.30.0.0/24`; Caddy займає 80/443 (443/UDP — HTTP/3), а uvicorn всередині app працює з
+`--proxy-headers --forwarded-allow-ips 172.30.0.2 --no-server-header`.
+
+Передумови: домен + DNS (A → VPS IP), firewall 80/443, Docker Compose, `.env`:
+
+```bash
+cp .env.example .env
+# У .env обов'язково:
+#   APP_ENV=production
+#   DOMAIN=your.domain.com
+#   DPE_API_KEY=<сильний випадковий ключ, ≥32 байти>
+# Опціонально (за замовчуванням уже підтриманий IP Caddy у prod-мережі):
+#   DPE_RATE_LIMIT__TRUSTED_PROXIES=172.30.0.2
+```
+
+```bash
+# Запуск стеку (app + caddy)
+docker compose -f deploy/docker-compose.prod.yml up -d
+docker compose -f deploy/docker-compose.prod.yml logs -f
+
+# Перевірка
+curl -sk https://your.domain.com/health | jq
+echo '{"type":"ping"}' | wscat -c wss://your.domain.com/ws/vital_signs
+```
+
+Повний runbook (DNS, firewall, конфіг, зупинка/ротація) — [`deploy/README.md`](../deploy/README.md).
+
+**Що автоматично вмикається в production** (`APP_ENV=production`):
+
+- `/docs`, `/redoc`, `/openapi.json` **вимкнені** (404) — інтерактивна документація не публікується;
+- security-заголовки на **кожній** HTTP-відповіді: `Content-Security-Policy-Report-Only`,
+  `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`,
+  `Permissions-Policy`; `Strict-Transport-Security` — лише для https-запитів;
+- rate limiting увімкнено за дефолтом (`DPE_RATE_LIMIT__ENABLED`, типово `true`) — Caddy сам
+  не лімітує (сторонніх плагінів немає), ліміти реалізовано на app-рівні;
+- `POST /alerts/test` без `DPE_API_KEY` → **503** (ендпоїнт вимкнено повністю).
+
+**Бюджети rate limiter** (`src/dpe/api/ratelimit.py`) — token bucket на клієнта: «сталий
+потік / burst»:
+
+| Клас | Маршрути | Сталий потік | Burst |
+|---|---|---|---|
+| `cheap` | решта GET (`/health`, `/symbols`, `/alerts`, …) | 120 / 60 с | 30 |
+| `read-light` | `/vital_signs`, `/state` | 60 / 60 с | 20 |
+| `expensive` | `/tickers`, `/narrative`, `/causal_graph`, `/vital_signs/history`, `/state/history` | 60 / 60 с | 15 |
+| `mutate` | `POST /alerts/test` | 5 / 60 с | 2 |
+| `ws-connect` | WS handshake `/ws/vital_signs` | 30 / 60 с | 10 |
+| `global` | усі HTTP-запити разом | 300 / 60 с | 60 |
+
+Вичерпання бюджету → `429` + заголовок `Retry-After` (тіло `{"detail":"rate limit exceeded"}`);
+для WebSocket-коннекта — close `1008`. На `expensive`-маршрутах додатково семафор на 4
+одночасні запити (захист від fan-out до Binance/LLM).
+
+**Trusted proxies**: client key береться з прямого peer; `X-Forwarded-For` враховується **лише**
+якщо сам peer — trusted proxy (за дефолтом `127.0.0.1` і `172.30.0.2` — IP Caddy). Ключ береться
+з найправішого non-trusted XFF-entry; некоректний XFF → fallback на peer (fail-closed).
+Якщо prod-мережа або reverse-proxy змінюються — синхронізуй `DPE_RATE_LIMIT__TRUSTED_PROXIES`
+і `--forwarded-allow-ips` у `deploy/docker-compose.prod.yml`.
+
+**WebSocket у production**: handshake вимагає `Origin` того самого хоста (відсутній або чужий →
+close `1008`), капі — 200 з'єднань глобально і 5 на IP (close `1013`), send-timeout 5 с; дашборд
+реконнектиться з експоненційним backoff 3 с → 30 с.
+
+**Секрети**: ротація webhook-ів — dual-slot (див. §5.3); `DPE_API_KEY` у production обов'язковий.
+Ніколи не коміть реальні URL/ключі в репозиторій.
 
 ---
 

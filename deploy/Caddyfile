@@ -1,7 +1,8 @@
 # Digital Physiology Engine — Edge/TLS Caddyfile for P-1
 # Variable: {$DOMAIN} defaults to localhost for local validation
 # Usage: Caddy will obtain TLS certificates automatically via ACME
-# Note: Rate limiting is NOT implemented (per requirement: no third-party plugin)
+# Note: no edge rate limiting here (standard Caddy, no plugin by design);
+# per-IP token buckets are enforced in the app (R-1, src/dpe/api/ratelimit.py).
 
 {$DOMAIN:localhost} {
     # Reverse proxy to the FastAPI app (internal network only)
