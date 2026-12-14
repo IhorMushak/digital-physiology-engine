@@ -214,6 +214,29 @@ class AlertsConfig(BaseModel):
     min_interval_seconds: float = 300.0
     webhook_url: str = ""
     discord_webhook: str = ""
+    # Dual-slot rotation lists (S-1): during a webhook rotation the new URL
+    # is added here while the old one stays reachable via the singular field
+    # (or an earlier list entry) until it is revoked at the provider.
+    webhook_urls: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    discord_webhooks: Annotated[list[str], NoDecode] = Field(default_factory=list)
+
+    @field_validator("webhook_urls", "discord_webhooks", mode="before")
+    @classmethod
+    def _parse_url_list(cls, value: Any) -> Any:
+        """Accept a JSON list or a comma-separated string from the environment."""
+        if not isinstance(value, str):
+            return value
+        raw = value.strip()
+        if not raw:
+            return []
+        if raw.startswith("["):
+            try:
+                parsed = yaml.safe_load(raw) if yaml is not None else None
+            except Exception:
+                parsed = None
+            if isinstance(parsed, list):
+                return [str(item).strip() for item in parsed if str(item).strip()]
+        return [item.strip() for item in raw.split(",") if item.strip()]
 
 
 class RateLimitConfig(BaseModel):

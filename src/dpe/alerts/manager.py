@@ -45,6 +45,18 @@ def _webhook_url_host(url: str) -> str:
         return "<invalid-webhook-url>"
 
 
+def _dedup_urls(urls: list[str]) -> list[str]:
+    """Strip empty entries and drop duplicates, keeping first-seen order."""
+    seen: set[str] = set()
+    result: list[str] = []
+    for url in urls:
+        value = url.strip()
+        if value and value not in seen:
+            seen.add(value)
+            result.append(value)
+    return result
+
+
 def _is_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     """True when the IP address must not be reached by a webhook."""
     if ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_reserved:
@@ -572,20 +584,39 @@ class AlertManager:
         generic_urls: list[str] = []
         discord_urls: list[str] = []
 
-        # Generic webhook
-        generic = alert.webhook_url or settings.alerts.webhook_url
-        if generic:
-            generic_urls.append(generic)
+        # Generic webhook: a rule-specific URL wins outright; otherwise the
+        # singular global plus the rotation list (S-1 dual-slot), deduplicated.
+        # NOTE: check() copies the singular global into alert.webhook_url, so
+        # that field alone cannot distinguish rule-specific from global; the
+        # rule lookup below mirrors the discord branch. A manually set
+        # alert.webhook_url that differs from the global singular is also
+        # honoured as an explicit per-alert override.
+        rule_generic: str | None = None
+        for r in self.rules:
+            if r.rule_id == alert.rule_id and r.webhook_url:
+                rule_generic = r.webhook_url
+                break
+        if rule_generic:
+            generic_urls = _dedup_urls([rule_generic])
+        elif alert.webhook_url and alert.webhook_url != settings.alerts.webhook_url:
+            generic_urls = _dedup_urls([alert.webhook_url])
+        else:
+            generic_urls = _dedup_urls([settings.alerts.webhook_url, *settings.alerts.webhook_urls])
 
         # Discord webhook - prefer rule's config, fallback to global
+        # singular + rotation list, minus anything already in generic_urls.
         rule_discord: str | None = None
         for r in self.rules:
             if r.rule_id == alert.rule_id and r.discord_webhook:
                 rule_discord = r.discord_webhook
                 break
-        discord = rule_discord or settings.alerts.discord_webhook
-        if discord and discord not in generic_urls:
-            discord_urls.append(discord)
+        if rule_discord:
+            discord_urls = _dedup_urls([rule_discord])
+        else:
+            discord_urls = _dedup_urls(
+                [settings.alerts.discord_webhook, *settings.alerts.discord_webhooks]
+            )
+        discord_urls = [url for url in discord_urls if url not in generic_urls]
 
         if not generic_urls and not discord_urls:
             alert.delivery_error = "no webhook configured"

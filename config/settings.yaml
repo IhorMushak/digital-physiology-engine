@@ -79,6 +79,10 @@ alerts:
   min_interval_seconds: 300
   webhook_url: ""
   discord_webhook: ""
+  # Rotation slots (S-1): dispatch goes to the singular value(s) plus every
+  # non-empty entry here, deduplicated. Add the new URL here during rotation.
+  webhook_urls: []
+  discord_webhooks: []
 
 # App-level rate limiting (R-1). Per-IP token buckets; the per-class budgets
 # are code constants in src/dpe/api/ratelimit.py and are intentionally not

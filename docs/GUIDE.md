@@ -315,7 +315,7 @@ uv run uvicorn dpe.api.main:app --app-dir src --port 8014 --reload
 # 3. Тест
 curl -s -X POST http://localhost:8014/alerts/test | jq '.delivered, .delivery_error'
 # true, null  — якщо доставлено
-# false, "webhook https://... returned 404" — якщо URL невірний
+# false, "webhook returned HTTP 404" — якщо URL невірний (URL у помилці не показується)
 
 # 4. Перевір історію
 curl -s "http://localhost:8014/alerts?limit=5" | jq '.[] | {alert_id, delivered, delivery_error}'
@@ -346,7 +346,7 @@ curl -s "http://localhost:8014/alerts?limit=20" | jq '.[] | select(.delivery_err
 # Типові delivery_error:
 # "no webhook configured"  — ALERT_WEBHOOK_URL порожній (норма для dev)
 # "blocked unsafe url"     — URL вказує на localhost/private IP (SSRF захист)
-# "webhook https://... returned 404" — невірний URL або сервер не відповідає
+# "webhook returned HTTP 404" — невірний URL або сервер не відповідає (URL у delivery_error ніколи не потрапляє)
 ```
 
 **SSRF захист** (`src/dpe/alerts/manager.py`) — працює у два шари:
@@ -365,6 +365,19 @@ curl -s "http://localhost:8014/alerts?limit=20" | jq '.[] | select(.delivery_err
    Це закриває wildcard-DNS (`127.0.0.1.nip.io`) та DNS-rebinding.
 
 Для локального тестування використовуй https://webhook.site — створи тимчасовий URL і підстав у `ALERT_WEBHOOK_URL`.
+
+#### Ротація webhook-URL та API-ключа (dual-slot)
+
+Webhook-и можна ротувати без вікна простою: dispatch надсилає на singular-значення **і** всі непорожні entries списків `DPE_ALERTS__WEBHOOK_URLS` / `DPE_ALERTS__DISCORD_WEBHOOKS` (дедуплікація; під час ротації один алерт свідомо піде на обидва URL-и).
+
+1. Створи новий webhook у провайдера (Slack/Discord/custom).
+2. Додай його URL у список (`DPE_ALERTS__WEBHOOK_URLS` або `DPE_ALERTS__DISCORD_WEBHOOKS` — comma-separated або JSON-список); старий URL лиши в singular-поле чи попередньому entry.
+3. Перезапусти застосунок (перечитати env).
+4. Перевір доставку: `curl -s -X POST http://localhost:8014/alerts/test -H "X-API-Key: $DPE_API_KEY" | jq .delivered` — мають прийти тести на обидва URL-и.
+5. Відкликай старий webhook у провайдера.
+6. Прибери старий URL зі списку/singular і перезапусти застосунок ще раз.
+
+Ротація `DPE_API_KEY` (ключ для `POST /alerts/test`): згенеруй новий випадковий ключ (≥32 байти), задай його в env, перезапусти застосунок, перевір тест-ендпоїнт із новим ключем, потім відкликай старий. Dual-slot для ключа немає — між перезапуском є коротке вікно, алерти в цей момент best-effort (cooldown 300 с). **Ніколи не коміть справжні URL/ключі в репозиторій і не вставляй їх у документацію чи логи з path-частиною.**
 
 ### 5.4 Cooldown
 

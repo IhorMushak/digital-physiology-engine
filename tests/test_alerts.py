@@ -326,6 +326,176 @@ class TestDispatch:
         assert result.delivered is False
         assert result.delivery_error is not None
 
+    @staticmethod
+    def _dispatch_alert(rule_id: str = "dual", webhook_url: str = ""):
+        from dpe.models import AlertEvent
+
+        return AlertEvent(
+            alert_id="dual-id",
+            rule_id=rule_id,
+            severity=AlertSeverity.INFO,
+            title="Test",
+            message="msg",
+            state=OrganismState.HEALTHY,
+            composite_score=10.0,
+            vital_signs={},
+            dispatched_at=1000.0,
+            webhook_url=webhook_url,
+        )
+
+    @staticmethod
+    def _recording_client(monkeypatch, posts: list):
+        class FakeResp:
+            status_code = 200
+
+        class FakeClient:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a):
+                return None
+
+            async def post(self, url, json=None, timeout=None):
+                posts.append((url, json))
+                return FakeResp()
+
+        async def _always_safe(url: str) -> bool:
+            return True
+
+        monkeypatch.setattr("httpx.AsyncClient", lambda timeout=5: FakeClient())
+        # NOTE: the dotted path resolves to the singleton `manager` object via
+        # the package attribute, so patch through the real submodule instead.
+        import importlib
+
+        manager_module = importlib.import_module("dpe.alerts.manager")
+        monkeypatch.setattr(manager_module, "_is_safe_webhook_url_resolved", _always_safe)
+
+    @pytest.mark.asyncio
+    async def test_dispatch_dual_slot_generic_sends_to_singular_and_plural(self, monkeypatch):
+        from dpe.config import settings
+
+        monkeypatch.setattr(settings.alerts, "webhook_url", "https://example.com/old")
+        monkeypatch.setattr(
+            settings.alerts,
+            "webhook_urls",
+            ["https://example.com/new", " https://example.com/old "],
+        )
+        monkeypatch.setattr(settings.alerts, "discord_webhook", "")
+        monkeypatch.setattr(settings.alerts, "discord_webhooks", [])
+        posts: list = []
+        self._recording_client(monkeypatch, posts)
+        mgr = AlertManager(rules=[])
+
+        result = await mgr.dispatch(self._dispatch_alert(webhook_url=""))
+
+        assert result.delivered is True
+        assert [url for url, _ in posts] == [
+            "https://example.com/old",
+            "https://example.com/new",
+        ]
+
+    @pytest.mark.asyncio
+    async def test_dispatch_check_copied_singular_still_uses_plural(self, monkeypatch):
+        # check() copies the singular global into alert.webhook_url; dual-slot
+        # dispatch must still reach the plural list in that real flow.
+        from dpe.config import settings
+
+        monkeypatch.setattr(settings.alerts, "webhook_url", "https://example.com/old")
+        monkeypatch.setattr(settings.alerts, "webhook_urls", ["https://example.com/new"])
+        monkeypatch.setattr(settings.alerts, "discord_webhook", "")
+        monkeypatch.setattr(settings.alerts, "discord_webhooks", [])
+        posts: list = []
+        self._recording_client(monkeypatch, posts)
+        mgr = AlertManager(rules=[])
+
+        result = await mgr.dispatch(self._dispatch_alert(webhook_url="https://example.com/old"))
+
+        assert result.delivered is True
+        assert [url for url, _ in posts] == [
+            "https://example.com/old",
+            "https://example.com/new",
+        ]
+
+    @pytest.mark.asyncio
+    async def test_dispatch_rule_webhook_overrides_global_lists(self, monkeypatch):
+        from dpe.config import settings
+
+        monkeypatch.setattr(settings.alerts, "webhook_url", "https://example.com/global")
+        monkeypatch.setattr(settings.alerts, "webhook_urls", ["https://example.com/global-new"])
+        monkeypatch.setattr(
+            settings.alerts, "discord_webhook", "https://discord.com/api/webhooks/1/global"
+        )
+        monkeypatch.setattr(
+            settings.alerts,
+            "discord_webhooks",
+            ["https://discord.com/api/webhooks/1/global-new"],
+        )
+        posts: list = []
+        self._recording_client(monkeypatch, posts)
+        mgr = AlertManager(
+            rules=[
+                AlertRule(
+                    rule_id="r",
+                    name="R",
+                    enabled=True,
+                    state_triggers=[],
+                    vital_sign_thresholds={},
+                    webhook_url="https://example.com/rule",
+                    discord_webhook="https://discord.com/api/webhooks/1/rule",
+                    min_interval_seconds=0,
+                )
+            ]
+        )
+
+        result = await mgr.dispatch(
+            self._dispatch_alert(rule_id="r", webhook_url="https://example.com/rule")
+        )
+
+        assert result.delivered is True
+        generic = [u for u, j in posts if "content" not in j]
+        discord = [u for u, j in posts if "content" in j]
+        assert generic == ["https://example.com/rule"]
+        assert discord == ["https://discord.com/api/webhooks/1/rule"]
+
+    @pytest.mark.asyncio
+    async def test_dispatch_discord_plural_dedupes_against_generic(self, monkeypatch):
+        from dpe.config import settings
+
+        shared = "https://example.com/shared"
+        monkeypatch.setattr(settings.alerts, "webhook_url", shared)
+        monkeypatch.setattr(settings.alerts, "webhook_urls", [])
+        monkeypatch.setattr(settings.alerts, "discord_webhook", shared)
+        monkeypatch.setattr(
+            settings.alerts,
+            "discord_webhooks",
+            ["https://discord.com/api/webhooks/1/new", shared],
+        )
+        posts: list = []
+        self._recording_client(monkeypatch, posts)
+        mgr = AlertManager(rules=[])
+
+        result = await mgr.dispatch(self._dispatch_alert(webhook_url=""))
+
+        assert result.delivered is True
+        generic = [u for u, j in posts if "content" not in j]
+        discord = [u for u, j in posts if "content" in j]
+        assert generic == [shared]
+        assert discord == ["https://discord.com/api/webhooks/1/new"]
+
+    def test_alerts_config_parses_url_lists(self):
+        from dpe.config import AlertsConfig
+
+        cfg = AlertsConfig(
+            webhook_urls="https://a.example/hook, https://b.example/hook",
+            discord_webhooks='["https://discord.com/api/webhooks/1/x"]',
+        )
+        assert cfg.webhook_urls == [
+            "https://a.example/hook",
+            "https://b.example/hook",
+        ]
+        assert cfg.discord_webhooks == ["https://discord.com/api/webhooks/1/x"]
+        assert AlertsConfig(webhook_urls="").webhook_urls == []
+
     def test_clear_history(self):
         mgr = AlertManager(
             rules=[
